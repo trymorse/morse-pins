@@ -20,6 +20,12 @@
       "first_seen": "2026-10-17"
     },
     {
+      "image": "ghcr.io/dstack-tee/vllm-proxy",
+      "digest": "sha256:01770dcca4e6bee5c386bfe875ded111a81e38052298977e783710978f116b39",
+      "source": null,
+      "first_seen": "2026-11-29"
+    },
+    {
       "image": "ghcr.io/huggingface/text-embeddings-inference",
       "digest": "sha256:8de25e75ce39617f17f2f6c77d60a4f75b65e779ed5005420eb1400072a15c1c",
       "source": "https://github.com/huggingface/text-embeddings-inference@78502d8e61223d2c73d4bb7aeaea46787e90d596",
