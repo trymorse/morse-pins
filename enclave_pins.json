@@ -1303,5 +1303,14 @@
     "pcr2": "3f78367cb66f47357818fdd411a6521e7d01e19c624f6d9d5bb27a3575c8619fcdfc2cf3d93f96e5de01602575172781",
     "built_at": "2026-11-30T23:24:52Z",
     "revoked": false
+  },
+  {
+    "tag": "v2026.11.57-pins-c15c8d1",
+    "environment": "prod",
+    "pcr0": "0e718c3087a0451eb8f43f318bd02db6d070d594ced60316252201bdff54c5cbbbb51410c5f7ac0c98c6dc892812e552",
+    "pcr1": "3b4a7e1b5f13c5a1000b3ed32ef8995ee13e9876329f9bc72650b918329ef9cf4e2e4d1e1e37375dab0ba56ba0974d03",
+    "pcr2": "bbbbd94448eb317b4bdfffd4bbcc85875ff6f1c9bdc20ab56b733588b9f8b04f61016ff35da53b0409aecb1f00325b42",
+    "built_at": "2026-11-30T23:34:21Z",
+    "revoked": false
   }
 ]
