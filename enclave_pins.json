@@ -1348,5 +1348,14 @@
     "pcr2": "f2833813ebef7384aad623c369f0af065ec8f50c00232bb292802b31dcf80d59a003fc033d468739dfb5b4d5e8c23368",
     "built_at": "2026-12-02T22:18:41Z",
     "revoked": false
+  },
+  {
+    "tag": "v2026.12.4-pins-acc1158",
+    "environment": "prod",
+    "pcr0": "eb33616936a3f9fd00fa0baa2e409767f0e23282029dacfecf7589d0427f6f83fe8f5a5e37f0d4eca8872131029d1cf9",
+    "pcr1": "3b4a7e1b5f13c5a1000b3ed32ef8995ee13e9876329f9bc72650b918329ef9cf4e2e4d1e1e37375dab0ba56ba0974d03",
+    "pcr2": "fa5045d0b68d3c0ad2d34114996c13358fc8be0f9bcaeddf029c98db545fe4eb0e92ba9466a11182abd9f8a9b3fe1403",
+    "built_at": "2026-12-02T22:22:36Z",
+    "revoked": false
   }
 ]
