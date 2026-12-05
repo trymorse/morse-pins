@@ -27,6 +27,12 @@
     },
     {
       "image": "ghcr.io/huggingface/text-embeddings-inference",
+      "digest": "sha256:65757d88b73e0a897d63716e4069116e90789b3dd7524dab420133f175e3718f",
+      "source": "https://github.com/huggingface/text-embeddings-inference@e5bae877d23aa17f2f5d44717efb0a7c72e7de44",
+      "first_seen": "2026-12-05"
+    },
+    {
+      "image": "ghcr.io/huggingface/text-embeddings-inference",
       "digest": "sha256:8de25e75ce39617f17f2f6c77d60a4f75b65e779ed5005420eb1400072a15c1c",
       "source": "https://github.com/huggingface/text-embeddings-inference@78502d8e61223d2c73d4bb7aeaea46787e90d596",
       "first_seen": "2026-10-17"
@@ -99,6 +105,12 @@
     },
     {
       "image": "ghcr.io/phala-network/pig-tail",
+      "digest": "sha256:0b45729bc58ed533cdea5a940d93d8cdead9fa65f791eb0eff9a0dad955ef372",
+      "source": "https://github.com/Phala-Network/pig-tail@df3196fa94973677446a1d5f691b34dac0a71e46",
+      "first_seen": "2026-12-05"
+    },
+    {
+      "image": "ghcr.io/phala-network/pig-tail",
       "digest": "sha256:2cf01245ffa466985a0e7fd9e268eee45558bf1dd46a10c9507b6a9e7553a15d",
       "source": "https://github.com/Phala-Network/pig-tail@4c5f75bb9387db413defbd010aaaa93220dc4f93",
       "first_seen": "2026-10-17"
@@ -120,6 +132,12 @@
       "digest": "sha256:1696a849ddc2760e459ff7c06d735eedfcec3406fa7d17b9a8d974f9ebca21d0",
       "source": "https://github.com/Phala-Network/sglang@82da9278e229402abcb50b46ee5a57e801bb651c",
       "first_seen": "2026-10-17"
+    },
+    {
+      "image": "ghcr.io/phala-network/sglang",
+      "digest": "sha256:2471167a3aac4a1523cff90b0de35e60004dacc52f2caeb191b8b2558fd0b5dc",
+      "source": "https://github.com/Phala-Network/sglang@7119cd0d41115e74783c5702870712c49af63417",
+      "first_seen": "2026-12-05"
     },
     {
       "image": "ghcr.io/phala-network/sglang",
@@ -204,6 +222,12 @@
       "digest": "sha256:c0afc4864dca9c68694cd1290433f0ee79b5c55be80f6745a165ffe373b9a564",
       "source": null,
       "first_seen": "2026-10-17"
+    },
+    {
+      "image": "haproxy",
+      "digest": "sha256:ffa84b4c5b27c1d120340a90d2c1f4aa67c0fe4751903863d7253ef6249d4947",
+      "source": null,
+      "first_seen": "2026-12-05"
     },
     {
       "image": "offline.invalid/ccimage/alloy",
