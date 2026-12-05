@@ -1,0 +1,17 @@
+{
+  "schema": 1,
+  "vendors": {
+    "tinfoil": {
+      "snp_cpu_family": {
+        "announced": [
+          {
+            "value": 26,
+            "since": {
+              "ios": "1.0.12"
+            }
+          }
+        ]
+      }
+    }
+  }
+}

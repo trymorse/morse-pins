@@ -17,6 +17,7 @@ A bot makes each commit when Morse's private pins change. Its message says what 
 | `near_pins.json` | The NEAR AI Cloud gateway and model workloads: app ids, KMS roots, TD attributes, the Intel TCB statuses accepted, and the composes, OS images, and instances seen. |
 | `tinfoil_pins.json` | Tinfoil's confidential model router: its hosts, each router release it may run by its AMD SEV-SNP measurement, the guest policy and VMPL, the lowest TCB accepted, and the chips seen. |
 | `phala_model_pins.json` | The container images Phala's model servers ran, one entry per image digest. It records what ran. It does not approve anything. |
+| `format_rules.json` | Attestation format rules (schema 1) for Morse's apps: announced format values and the app release that reads them, retired values, reviewed SNP report versions, and moved paths. |
 | `v5/phala_pins.json` | `phala_pins.json` plus `kms_k256_pubkey`, the compressed secp256k1 root key of Phala's key service, which Phala's key service contract on Base lists beside the pinned `key_provider_id`. Every other field is the same as in `phala_pins.json`. Morse's installed apps read the files above, not this one. |
 | `composes/<compose_hash>` | The measured `app_compose` of each pinned Phala gateway release, named by its sha256. |
 
@@ -27,9 +28,10 @@ Each release of this repository, tagged `signed-<sequence>-<time>`, carries stat
 | Asset | What it holds |
 |---|---|
 | `vendor.statement.json` | A `morse-vendor-pins-v1` statement: the sha256 of the RFC 8785 (JCS) bytes of `phala_pins.json`, `near_pins.json`, `tinfoil_pins.json` and `phala_model_pins.json`, under `files`, keyed by their path in Morse's private pins repository, `v4/<file>` |
+| `formats.statement.json` | A `morse-format-rules-v1` statement: the sha256 of the RFC 8785 (JCS) bytes of `format_rules.json`, under `files`, keyed by `v4/format_rules.json` |
 | `dev.statement.json`, `prod.statement.json` | A `morse-enclave-pins-v1` statement per environment: the enclave images of `enclave_pins.json` for that environment |
 | `<name>.sigstore.json` | The Sigstore bundle that signs `<name>.statement.json` |
-| `phala_pins.json`, `near_pins.json`, `tinfoil_pins.json`, `phala_model_pins.json` | The files `vendor.statement.json` hashes, byte for byte as the release's `main` commit holds them |
+| `phala_pins.json`, `near_pins.json`, `tinfoil_pins.json`, `phala_model_pins.json`, `format_rules.json` | The files `vendor.statement.json` and `formats.statement.json` hash, byte for byte as the release's `main` commit holds them |
 
 Every statement names three values. `pins_commit` is the commit of the private pins repository that Morse wrote it from. `sequence` is the number of commits on that repository's `main` up to that commit, so it only grows. `time` is when Morse wrote it. To check the vendor statement:
 
