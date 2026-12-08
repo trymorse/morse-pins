@@ -56,10 +56,22 @@
       "first_seen": "2026-11-02"
     },
     {
+      "image": "ghcr.io/phala-network/cvm-log-collector",
+      "digest": "sha256:c8f4dd2db4c71bbebbd31f5add0034ad1d5533838bb1e97569b431b722d3dcf0",
+      "source": null,
+      "first_seen": "2026-12-08"
+    },
+    {
       "image": "ghcr.io/phala-network/kev",
       "digest": "sha256:459f8fd8ea83a3be042aaa45032255c9feb58542e16b366d40d71de616696d49",
       "source": "https://github.com/Phala-Network/kev@de71a7b3e00d9714c54282be47cfdc27a5ac3d8d",
       "first_seen": "2026-10-17"
+    },
+    {
+      "image": "ghcr.io/phala-network/kev",
+      "digest": "sha256:eb2c281b14a40774da5268db58eed7d520dac40871ced0e3a7f6951be8615835",
+      "source": "https://github.com/Phala-Network/kev@995c5d6e75347eefd3466dfcdcca77e395ac7f7c",
+      "first_seen": "2026-12-08"
     },
     {
       "image": "ghcr.io/phala-network/phala-inference-guard",
@@ -96,6 +108,12 @@
       "digest": "sha256:8aa73df8b87bc93e321f907c4db711a1d9a0f17ea29b70a63bd039ab076adc1d",
       "source": null,
       "first_seen": "2026-11-01"
+    },
+    {
+      "image": "ghcr.io/phala-network/phala-inference-guard",
+      "digest": "sha256:cc1fb41034af1e4befe1ca0dea7c516e8b6d3ae5ad1d3b1852c27b579a111260",
+      "source": null,
+      "first_seen": "2026-12-08"
     },
     {
       "image": "ghcr.io/phala-network/phala-inference-guard",
@@ -138,6 +156,12 @@
       "digest": "sha256:e537d64ad92aa9992d80719a7bcbd12bd47460c04c721023da236f26976a0730",
       "source": "https://github.com/Phala-Network/pig-tail@db932dcb003b197f58fc8854bd7a177cd4e8df61",
       "first_seen": "2026-11-17"
+    },
+    {
+      "image": "ghcr.io/phala-network/sglang",
+      "digest": "sha256:0b1f360b10b177309c40abdd6fd611ef3d2fedfac827073dcc2f46dc92320925",
+      "source": "https://github.com/Phala-Network/sglang@b8800000f1e5c0a515e3e9869a0b3d9e6a83b7eb",
+      "first_seen": "2026-12-08"
     },
     {
       "image": "ghcr.io/phala-network/sglang",
@@ -186,6 +210,12 @@
       "digest": "sha256:c89968920dc5facaa54ff735e2a431b3b6dac51adde8c6424badc58fe03d6c13",
       "source": "https://github.com/Phala-Network/sglang@d03c6975c0bb94c267e946c21c4b970954b60259",
       "first_seen": "2026-10-27"
+    },
+    {
+      "image": "ghcr.io/phala-network/sglang",
+      "digest": "sha256:c91fc2c537b08936b706e0c24b816b58628a209c8ef23b8ca49386ee31743174",
+      "source": "https://github.com/Phala-Network/sglang@011b3d795ab341a7aa6ea48d36ec8a023049e622",
+      "first_seen": "2026-12-08"
     },
     {
       "image": "ghcr.io/phala-network/sglang",
