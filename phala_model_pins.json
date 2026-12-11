@@ -189,9 +189,21 @@
     },
     {
       "image": "ghcr.io/phala-network/sglang",
+      "digest": "sha256:5ae7e0ba834b246f07ae80980398da8816ab9549fe47b059b3448424c2a6202b",
+      "source": "https://github.com/Phala-Network/sglang@f16d6b4dc94a3c02e3f7509ba952939f11de533e",
+      "first_seen": "2026-12-11"
+    },
+    {
+      "image": "ghcr.io/phala-network/sglang",
       "digest": "sha256:6a74c66ab1c44d32d07d8f227fc5074a43a330251ea3e2b37ebe731a6178e5ee",
       "source": "https://github.com/Phala-Network/sglang@c2ce5382dad45fd85e39f5d4e1d93165225eb34d",
       "first_seen": "2026-10-17"
+    },
+    {
+      "image": "ghcr.io/phala-network/sglang",
+      "digest": "sha256:8e219ba390656b0f00c4ea998b00320199235cf3d722f273f899a0b00f48fd46",
+      "source": "https://github.com/Phala-Network/sglang@93ce2c3880a8d84076d2f3f3ded4236e75c5ed21",
+      "first_seen": "2026-12-11"
     },
     {
       "image": "ghcr.io/phala-network/sglang",
@@ -246,6 +258,12 @@
       "digest": "sha256:9acc2529bc1edb7f5b2bd801dd8334ebc80c158e3a9e5526ecd7c9a273d43189",
       "source": "https://github.com/grafana/alloy",
       "first_seen": "2026-11-20"
+    },
+    {
+      "image": "haproxy",
+      "digest": "sha256:20cfe19cceb8d042d967bdfa7f77f51909beb319da5056d8594572620f0a2ceb",
+      "source": null,
+      "first_seen": "2026-12-11"
     },
     {
       "image": "haproxy",
