@@ -1,11 +1,12 @@
 name: sign
 
 # Signs one statement per environment listing its enclave images, two statements hashing the
-# vendor pins, one for each format, and one statement per environment that holds a routes file,
-# hashing it, with Sigstore keyless signing logged to Rekor v2, and commits each statement and its
-# bundle to the statements/images branch. An enclave hands its task keys only to an image that such
-# a statement lists, and takes vendor pins, or a routes file newer than its own, only from such a
-# statement. It accepts only a statement that this file signed on main of this repository in the
+# vendor pins, one for each format, one statement per environment that holds a routes file, hashing
+# it, and one per environment that holds a pod list, hashing it, with Sigstore keyless signing logged
+# to Rekor v2, and commits each statement and its bundle to the statements/images branch. An enclave
+# hands its task keys only to an image that such a statement lists, and takes vendor pins, a routes
+# file newer than its own, or the pods that fill its pod slots, only from such a statement. It
+# accepts only a statement that this file signed on main of this repository in the
 # first attempt of a push or schedule run, so a workflow_dispatch trigger or a re-run would sign
 # nothing it accepts.
 # Everything signed is public at the commit the certificate names, and the signer needs no secret.
@@ -22,6 +23,7 @@ on:
       - 'tinfoil_pins.json'
       - 'v5/**'
       - 'routes/**'
+      - 'pods/**'
       - '.github/workflows/sign.yml'
       - '.github/workflows/sigstore-signing-config.json'
   schedule:
@@ -111,7 +113,7 @@ jobs:
       # refused, as is nesting deeper than the app's limit of 128. A key listed twice is refused so that
       # no reader has to agree on which value wins.
       #
-      # Last, a routes statement for each environment that has a routes/<environment>/ directory:
+      # Then a routes statement for each environment that has a routes/<environment>/ directory:
       # the sha256 of the bytes of routes/<environment>/routes.json as they are, since the enclave's
       # worker and its relay compare that same hash, and as base the 64 hex digits that
       # routes/<environment>/base holds, the sha256 of the routes.json inside the image the file was
@@ -120,6 +122,15 @@ jobs:
       # enclave holds to its image's bounds itself. routes/ may hold those two files for dev and for
       # prod and nothing else, each a regular file at the signed commit. A routes.json is at most
       # 4194304 bytes, the most an enclave reads (MaxFile in internal/routesdata).
+      #
+      # Last, a pods statement for each environment that has a pods/<environment>/ directory: the
+      # sha256 of the JCS bytes of pods/<environment>/pods.json, the Ultra pods that fill the pod
+      # slots an image's routes declare, which the enclave's worker and the proxies hash the same way
+      # (pinsig.PodsStatement). Its raw bytes are held to the same subset as a vendor file's, since
+      # jq writes the JCS bytes here too. It carries no base, because a list can only fill the slots
+      # an image declares, and each reader holds it to them, so the signer checks nothing else inside
+      # it. pods/ may hold that one file for dev and for prod and nothing else, a regular file at the
+      # signed commit of at most 262144 bytes, the most a reader takes (maxFile in internal/podpins).
       - id: statements
         env:
           SEQUENCE: ${{ steps.head.outputs.sequence }}
@@ -166,8 +177,7 @@ jobs:
               | {type: "morse-enclave-pins-v1", environment: $environment, sequence: $sequence,
                  pins_commit: $commit, time: $time, images: .}' enclave_pins.json >"$RUNNER_TEMP/signed/$environment.statement.json"
           done
-          : >"$RUNNER_TEMP/hashes"
-          for file in $(printf '%s\n' "${files[@]}" "${v5_files[@]}" | sort -u); do
+          jcs() {
             python3 -I -c '
           import json, re, sys
           path = sys.argv[1]
@@ -211,8 +221,12 @@ jobs:
           if not isinstance(document, dict):
               refuse("is not a JSON object")
           check(document, 1)
-          ' "$file"
-            jq -jcS . "$file" >"$RUNNER_TEMP/jcs"
+          ' "$1"
+            jq -jcS . "$1" >"$RUNNER_TEMP/jcs"
+          }
+          : >"$RUNNER_TEMP/hashes"
+          for file in $(printf '%s\n' "${files[@]}" "${v5_files[@]}" | sort -u); do
+            jcs "$file"
             hash=$(sha256sum "$RUNNER_TEMP/jcs" | cut -c1-64)
             printf '%s\t%s\n' "$file" "$hash" >>"$RUNNER_TEMP/hashes"
           done
@@ -248,8 +262,28 @@ jobs:
               {type: "morse-routes-v1", environment: $environment, base: $base, sequence: $sequence, pins_commit: $commit, time: $time,
                files: {"routes/\($environment)/routes.json": $hash}}' >"$RUNNER_TEMP/signed/routes-$environment.statement.json"
           done
+          pods_max=262144
+          [ ! -L pods ] || { echo "pods is a symlink" >&2; exit 1; }
+          while IFS= read -r path; do
+            [[ $path =~ ^pods/(dev|prod)/pods\.json$ ]] || { echo "$path is not a file pods/ may hold" >&2; exit 1; }
+          done < <(git ls-tree -r --name-only "$COMMIT" -- pods/; [ ! -d pods ] || find pods -mindepth 1 ! -type d)
+          for environment in dev prod; do
+            dir=pods/$environment
+            [ -e "$dir" ] || [ -L "$dir" ] || [ -n "$(git ls-tree --name-only "$COMMIT" -- "$dir")" ] || continue
+            file=$dir/pods.json
+            [ -f "$file" ] && [ ! -L "$file" ] || { echo "$file is not a regular file" >&2; exit 1; }
+            [ "$(git ls-tree --format='%(objectmode) %(objectname)' "$COMMIT" -- "$file")" = "100644 $(git hash-object -- "$file")" ] ||
+              { echo "$file is not the regular file at $COMMIT" >&2; exit 1; }
+            size=$(wc -c <"$file")
+            [ "$size" -le "$pods_max" ] || { echo "$file is $size bytes, more than $pods_max" >&2; exit 1; }
+            jcs "$file"
+            hash=$(sha256sum "$RUNNER_TEMP/jcs" | cut -c1-64)
+            jq -jcSn --arg environment "$environment" --arg hash "$hash" --argjson sequence "$SEQUENCE" --arg commit "$COMMIT" --arg time "$TIME" '
+              {type: "morse-pods-v1", environment: $environment, sequence: $sequence, pins_commit: $commit, time: $time,
+               files: {"pods/\($environment)/pods.json": $hash}}' >"$RUNNER_TEMP/signed/pods-$environment.statement.json"
+          done
       # Skips signing when, for every statement, the newest the branch's index.json names lists the
-      # same images, vendor hashes, or routes file and base, was signed by this file at the commit it names in a first
+      # same images, vendor hashes, routes file and base, or pod list, was signed by this file at the commit it names in a first
       # attempt, and has a certificate issued less than FRESH seconds ago. Rekor v2 entries carry no
       # integrated time, so the age is the certificate's NotBefore, the time pinsig.Admit measures
       # PinsMaxAge from. Any failure to read or check the newest signs again.
@@ -660,7 +694,7 @@ jobs:
           names=()
           for statement in "$RUNNER_TEMP"/signed/*.statement.json; do
             name=$(basename "$statement" .statement.json)
-            [[ $name =~ ^(dev|prod|vendor|vendor-v5|routes-dev|routes-prod)$ ]] || { echo "::error::unknown statement $name" >&2; exit 1; }
+            [[ $name =~ ^(dev|prod|vendor|vendor-v5|routes-dev|routes-prod|pods-dev|pods-prod)$ ]] || { echo "::error::unknown statement $name" >&2; exit 1; }
             names+=("$name")
             for suffix in statement.json sigstore.json; do
               path=$name/$SEQUENCE-$stamp.$suffix
