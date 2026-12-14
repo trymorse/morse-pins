@@ -1629,15 +1629,6 @@
     "revoked": false
   },
   {
-    "tag": "v2026.12.38-7-gdbb59c486",
-    "environment": "dev",
-    "pcr0": "e4f9496f9c1785eda179dc69d0bfd67ab6fb95e4d243fa84b9a1283ebd03e03a00057a174f6de4b873b9db5840c04fc4",
-    "pcr1": "3b4a7e1b5f13c5a1000b3ed32ef8995ee13e9876329f9bc72650b918329ef9cf4e2e4d1e1e37375dab0ba56ba0974d03",
-    "pcr2": "abb6de00830e833a410dff40e65706aa4d9d45e60829c7d9d1a95c332a900667521961bacc057e1000838d77d9877493",
-    "built_at": "2026-12-14T21:17:49Z",
-    "revoked": false
-  },
-  {
     "tag": "v2026.12.38-9-geca7a6719",
     "environment": "dev",
     "pcr0": "9960995ce4811ed25e6bd3ee6fb3037413b85ac436dc3ee228d91021ac5b40a86f54f4f263a08436aacd1ce625e52572",
@@ -1671,6 +1662,15 @@
     "pcr1": "3b4a7e1b5f13c5a1000b3ed32ef8995ee13e9876329f9bc72650b918329ef9cf4e2e4d1e1e37375dab0ba56ba0974d03",
     "pcr2": "f33c81e376bf11c4f72081f807147d888d17051f7e14543b35300643ff8333d522411a3bc9223db55c08e1eafb4d3cb0",
     "built_at": "2026-12-14T22:32:31Z",
+    "revoked": false
+  },
+  {
+    "tag": "v2026.12.38-14-g3f094a1b3",
+    "environment": "dev",
+    "pcr0": "002328af07b2c9c4ce705b0a3fa6550611f91c609ce7d0056be553b09cf1f8d703174ea9e34430b19c2c081d7c9a3235",
+    "pcr1": "3b4a7e1b5f13c5a1000b3ed32ef8995ee13e9876329f9bc72650b918329ef9cf4e2e4d1e1e37375dab0ba56ba0974d03",
+    "pcr2": "aa104e09bed370c6cde2055baa20b7ac96c4e83cb48849ac55973c5629fa4060648cb4ef2bcc8210bc48804b6e83222b",
+    "built_at": "2026-12-14T23:45:43Z",
     "revoked": false
   }
 ]
