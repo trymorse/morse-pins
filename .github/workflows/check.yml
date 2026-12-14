@@ -1,10 +1,12 @@
 name: check
 
 # Tests the signer before a change to it reaches main. Each job takes the steps it tests from
-# sign.yml, so the tests run the code that signs. Changes to sign.yml go through a pull request so
-# these run first.
+# sign.yml, so the tests run the code that signs. Morse's publisher pushes a change to .github to the
+# publish branch first, and moves main to that commit only once these pass there.
 on:
   pull_request:
+  push:
+    branches: [publish]
   workflow_dispatch:
 
 permissions:
