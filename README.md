@@ -82,7 +82,7 @@ Some `prod` entries have no source in morse-enclave, so nobody can rebuild them.
 
 ### Images before v2026.11.13
 
-Morse revoked every `prod` image older than `v2026.11.13`, 53 images from `v2026.10.1` to `v2026.11.12-pins-1646b29`, so each has `revoked: true`. Their source stays published, so they can still be rebuilt. The images up to `v2026.11.3-pins-4da2431` check no signed pins, and the later ones trust a signer in Morse's private pins repository rather than the second signer. Revoked after a check found no live enclave runs them. Both live enclaves ran `v2026.11.14-pins-a6556e9`.
+Morse revoked every `prod` image older than `v2026.11.13`, 53 images from `v2026.10.1` to `v2026.11.12-pins-1646b29`, so each has `revoked: true`. Their source stays published, so they can still be rebuilt. The images up to `v2026.11.3-pins-4da2431` check no signed pins, and the later ones trust the release identity above rather than the second signer. Revoked after a check found no live enclave runs them. Both live enclaves ran `v2026.11.14-pins-a6556e9`.
 
 Two of them first named tags that morse-enclave never had. Their `tag` now names the tag morse-enclave published the same image under, with the same PCR0, PCR1, and PCR2: `v2026.11.5-pins-63885db` is now `v2026.11.5-pins-bc1949f`, and `v2026.11.6-pins-37e46d6` is now `v2026.11.6-pins-927960a`.
 
