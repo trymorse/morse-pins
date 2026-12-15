@@ -593,6 +593,7 @@ jobs:
           identity=$(yq -e '.jobs.sign.env.IDENTITY' .github/workflows/sign.yml)
           issuer=$(yq -e '.jobs.sign.env.ISSUER' .github/workflows/sign.yml)
           fresh=$(yq -e '.jobs.sign.steps[] | select(.id == "newest") | .env.FRESH' .github/workflows/sign.yml)
+          fresh_pods=$(yq -e '.jobs.sign.steps[] | select(.id == "newest") | .env.FRESH_PODS' .github/workflows/sign.yml)
           vendor_files=$(yq -e '.jobs.sign.env.VENDOR_FILES' .github/workflows/sign.yml)
           vendor_v5_files=$(yq -e '.jobs.sign.env.VENDOR_V5_FILES' .github/workflows/sign.yml)
           branch=$(yq -e '.jobs.sign.env.STATEMENTS_BRANCH' .github/workflows/sign.yml)
@@ -603,7 +604,8 @@ jobs:
           mkdir -p "$work/certs" "$ours/repo"
 
           # The step runs in ours/repo, a checkout of the real pins whose origin is a bare repository
-          # that holds the statements branch each case writes.
+          # that holds the statements branch each case writes. It drops from ours/signed the statements
+          # it finds current, so each case starts from the run's statements, kept in statements/.
           cp --parents enclave_pins.json $(printf '%s\n' $vendor_files $vendor_v5_files | sort -u) "$ours/repo/"
           git -c init.defaultBranch=main init -q "$ours/repo"
           git -C "$ours/repo" add -A
@@ -611,6 +613,7 @@ jobs:
           git init -q --bare "$work/origin.git"
           git -C "$ours/repo" remote add origin "$work/origin.git"
           (cd "$ours/repo" && RUNNER_TEMP=$ours VENDOR_FILES=$vendor_files VENDOR_V5_FILES=$vendor_v5_files SEQUENCE=300 COMMIT="$(git rev-parse HEAD)" TIME=2026-11-04T05:43:00Z bash --noprofile --norc -eo pipefail "$statements")
+          mv "$ours/signed" "$work/statements"
 
           cat >"$ours/cosign" <<'COSIGN'
           #!/usr/bin/env bash
@@ -642,6 +645,8 @@ jobs:
           cert day 1 $((now - fresh))
           cert stale 1 $((now - 90000))
           cert future 1 $((now + 600))
+          cert pods-young 1 $((now - fresh_pods + 120))
+          cert pods-due 1 $((now - fresh_pods))
 
           # Adds statement $1, its statement changed by jq filter $2 and signed with certificate $3
           # and log entries $4, at sequence $5, to the branch tree, and prints its index entry.
@@ -649,7 +654,7 @@ jobs:
             local name=$1 change=$2 cert=$3 entries=${4:-'[{}]'} sequence=${5:-201} base
             base=$name/$sequence-20261104T044300Z
             mkdir -p "$tree/$name"
-            jq -jcS "$change" "$ours/signed/$name.statement.json" >"$tree/$base.statement.json"
+            jq -jcS "$change" "$work/statements/$name.statement.json" >"$tree/$base.statement.json"
             jq -n --arg cert "$(base64 -w0 <"$work/certs/$cert.der")" --argjson entries "$entries" --arg signs "$(sha256sum "$tree/$base.statement.json" | cut -d' ' -f1)" \
               '{verificationMaterial: {certificate: {rawBytes: $cert}, tlogEntries: $entries}, test_signs: $signs}' >"$tree/$base.sigstore.json"
             jq -n --arg base "$base" --argjson sequence "$sequence" '{sequence: $sequence, time: "2026-11-04T04:43:00Z", statement: "\($base).statement.json", bundle: "\($base).sigstore.json"}'
@@ -665,8 +670,9 @@ jobs:
             rm -rf "$tree"
           }
           check() {
-            rm -f "$work/output"
-            (cd "$ours/repo" && env FRESH="$fresh" WANT_IDENTITY="$identity" WANT_ISSUER="$issuer" IDENTITY="$identity" ISSUER="$issuer" \
+            rm -rf "$work/output" "$ours/signed"
+            cp -r "$work/statements" "$ours/signed"
+            (cd "$ours/repo" && env COMMIT="$(git rev-parse HEAD)" FRESH="$fresh" FRESH_PODS="$fresh_pods" WANT_IDENTITY="$identity" WANT_ISSUER="$issuer" IDENTITY="$identity" ISSUER="$issuer" \
               RUNNER_TEMP="$ours" GITHUB_OUTPUT="$work/output" STATEMENTS_BRANCH="$branch" \
               bash --noprofile --norc -eo pipefail "$newest" >/dev/null 2>&1)
           }
@@ -677,11 +683,16 @@ jobs:
               echo "FAIL: signed again when $1"; failed=1
             fi
           }
+          # Fails unless the step signs again. With $2, the names of the statements it must sign, in
+          # order, it fails too when it leaves any other statement to sign.
           signs() {
+            local left
             if ! check; then
               echo "FAIL: the step failed when $1"; failed=1
             elif [ -s "$work/output" ]; then
               echo "FAIL: committed nothing when $1"; failed=1
+            elif left=$(cd "$ours/signed" && LC_ALL=C ls -- *.statement.json | sed 's/\.statement\.json$//' | paste -sd ' ') && [ -n "${2:-}" ] && [ "$left" != "$2" ]; then
+              echo "FAIL: signed $left, not $2, when $1"; failed=1
             fi
           }
           same='.sequence = 201 | .time = "2026-11-04T04:43:00Z" | .pins_commit = ("a" * 40)'
@@ -698,7 +709,7 @@ jobs:
             publish
           }
 
-          signs "the branch does not exist"
+          signs "the branch does not exist" "dev prod vendor-v5 vendor"
           branch_of
           skips "the newest statements sign the same images and vendor files an hour ago at another sequence, time and commit"
           branch_of "" "" "" young young young
@@ -712,23 +723,23 @@ jobs:
           put dev "$same" hour | index dev
           vendor_statements
           publish
-          signs "the newest prod statement differs and an older one is the same"
+          signs "the newest prod statement differs and an older one is the same" prod
 
-          changed() { branch_of "$2" "$3" "${4:-}"; signs "$1"; }
-          changed "a prod image's revoked differs" "$same" "$same | .images[0].revoked |= not"
-          changed "a dev image's revoked differs" "$same | .images[0].revoked |= not" "$same"
+          changed() { branch_of "$2" "$3" "${4:-}"; signs "$1" "${5:-}"; }
+          changed "a prod image's revoked differs" "$same" "$same | .images[0].revoked |= not" "" prod
+          changed "a dev image's revoked differs" "$same | .images[0].revoked |= not" "$same" "" dev
           changed "the newest lists an extra prod image" "$same" "$same | .images += [.images[0] | .pcr0 = (\"f\" * 96)]"
           changed "the newest lacks a prod image" "$same" "$same | .images |= .[1:]"
           changed "the newest has another type" "$same" "$same | .type = \"morse-enclave-pins-v2\""
           changed "the newest is for another environment" "$same" "$same | .environment = \"dev\""
           changed "the newest's pins_commit is not a commit" "$same" "$same | .pins_commit = \"main\""
-          changed "a vendor file's hash differs" "$same" "$same" "$same | .files[\"v4/phala_pins.json\"] = (\"f\" * 64)"
+          changed "a vendor file's hash differs" "$same" "$same" "$same | .files[\"v4/phala_pins.json\"] = (\"f\" * 64)" vendor
           changed "the newest lacks a vendor file" "$same" "$same" "$same | del(.files[\"v4/tinfoil_pins.json\"])"
           changed "the newest hashes an extra vendor file" "$same" "$same" "$same | .files[\"v4/other_pins.json\"] = (\"f\" * 64)"
           changed "the newest's vendor statement has another type" "$same" "$same" "$same | .type = \"morse-vendor-pins-v2\""
 
           branch_of "" "" "" hour second hour
-          signs "the newest prod statement was signed by a second attempt"
+          signs "the newest prod statement was signed by a second attempt" prod
           branch_of "" "" "" hour hour second
           signs "the newest vendor statement was signed by a second attempt"
           for cert in day stale future; do
@@ -800,27 +811,46 @@ jobs:
           prod_index "[$(jq -c '.statement = "prod/202-20261104T044300Z.statement.json" | .bundle = "prod/202-20261104T044300Z.sigstore.json"' <<<"$entry")]"
           signs "prod's index names a statement the branch does not hold"
 
-          # Once the checkout holds a pod list, its statement counts as the others do.
+          # Once the checkout holds a pod list, its statement counts as the others do, save that a
+          # reader takes it only at main's head and only for two hours, so the newest is current only
+          # at this run's commit and for FRESH_PODS seconds.
+          if [ "$fresh_pods" -gt 3600 ]; then
+            echo "FAIL: a pod list is signed again only after $fresh_pods seconds, and with runs every 15 minutes that leaves less than 45 minutes of the two hours a reader allows"; failed=1
+          fi
           mkdir -p "$ours/repo/pods/prod"
           printf '{"pods": []}\n' >"$ours/repo/pods/prod/pods.json"
           git -C "$ours/repo" add -A
           git -C "$ours/repo" commit -qm pods
-          rm -r "$ours/signed"
-          (cd "$ours/repo" && RUNNER_TEMP=$ours VENDOR_FILES=$vendor_files VENDOR_V5_FILES=$vendor_v5_files SEQUENCE=301 COMMIT="$(git rev-parse HEAD)" TIME=2026-11-04T06:43:00Z bash --noprofile --norc -eo pipefail "$statements")
-          # Publishes the statements of every other name as the newest, and pods-prod's changed by $1.
+          head=$(git -C "$ours/repo" rev-parse HEAD)
+          rm -r "$work/statements" "$ours/signed"
+          (cd "$ours/repo" && RUNNER_TEMP=$ours VENDOR_FILES=$vendor_files VENDOR_V5_FILES=$vendor_v5_files SEQUENCE=301 COMMIT="$head" TIME=2026-11-04T06:43:00Z bash --noprofile --norc -eo pipefail "$statements")
+          mv "$ours/signed" "$work/statements"
+          at_head=".sequence = 301 | .time = \"2026-11-04T06:43:00Z\" | .pins_commit = \"$head\""
+          # Publishes the statements of every other name as the newest, and pods-prod's changed by $1
+          # and signed with certificate $2.
           pods_branch() {
             put dev "$same" hour | index dev
             put prod "$same" hour | index prod
             vendor_statements
-            [ -z "$1" ] || put pods-prod "$1" hour | index pods-prod
+            [ -z "$1" ] || put pods-prod "$1" "${2:-pods-young}" '[{}]' 301 | index pods-prod
             publish
           }
           pods_branch ""
-          signs "the branch has no pods-prod index"
-          pods_branch "$same"
-          skips "the newest pods statement lists the same pod list"
-          pods_branch "$same | .files[\"pods/prod/pods.json\"] = (\"f\" * 64)"
-          signs "the newest pods statement hashes another pod list"
+          signs "the branch has no pods-prod index" pods-prod
+          pods_branch "$at_head"
+          skips "the newest pods statement lists the same pod list at this commit, signed just under FRESH_PODS seconds ago"
+          pods_branch "$at_head" pods-due
+          signs "the newest pods statement lists the same pod list at this commit, signed FRESH_PODS seconds ago" pods-prod
+          pods_branch "$same | .sequence = 301" pods-young
+          signs "the newest pods statement lists the same pod list at another commit" pods-prod
+          pods_branch "$at_head | .files[\"pods/prod/pods.json\"] = (\"f\" * 64)"
+          signs "the newest pods statement hashes another pod list" pods-prod
+          put dev "$same" hour | index dev
+          put prod "$same | .images[0].revoked |= not" hour | index prod
+          vendor_statements
+          put pods-prod "$at_head" pods-young '[{}]' 301 | index pods-prod
+          publish
+          signs "the newest prod statement differs and the pods statement is current" prod
           exit $failed
 
   sign-cosignatures:
