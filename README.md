@@ -20,6 +20,7 @@ A bot makes each commit when Morse's private pins change. Its message says what 
 | `format_rules.json` | Attestation format rules (schema 1) for Morse's apps: announced format values and the app release that reads them, retired values, reviewed SNP report versions, and moved paths. |
 | `v5/phala_pins.json` | `phala_pins.json` plus `kms_k256_pubkey`, the compressed secp256k1 root key of Phala's key service, which Phala's key service contract on Base lists beside the pinned `key_provider_id`. Every other field is the same as in `phala_pins.json`. Morse's installed apps read the files above, not this one. |
 | `composes/<compose_hash>` | The measured `app_compose` of each pinned Phala gateway release, named by its sha256. |
+| `pods/<environment>/pods.json` | The Ultra pods that fill the pod slots an enclave image's routes declare, for `dev` and for `prod`. Present only for an environment that has a pod list. The second signer below signs each as a `morse-pods-v1` statement. |
 
 ## Signed releases
 
