@@ -13,6 +13,8 @@ name: sign
 # A run signs only the statements the newest on the branch does not already sign: the same images,
 # vendor hashes or routes file less than a day before, which keeps each well inside the 7 days an
 # enclave allows, or, for a pod list, the same list at this very commit less than an hour before.
+# prod, vendor-v5 and vendor are kept or re-signed together so they always share one sequence and
+# pins_commit.
 # A pod list's reader takes only a statement whose pins_commit is main's head, signed within two
 # hours (podpins.FreshFor and its walk in Morse), so every push to main runs, whatever it changes,
 # and the schedule runs every 15 minutes, which signs a commit whose push run GitHub dropped or
@@ -358,7 +360,10 @@ jobs:
       # Drops from signed/ each statement whose newest on the branch's index.json lists the same
       # images, vendor hashes, routes file and base, pod list or desktop catalog, was signed by this file at the commit
       # it names in a first attempt, and has a certificate issued less than FRESH seconds ago, or, for
-      # a pod list or desktop catalog, FRESH_PODS seconds ago at this run's commit. A run left with none commits nothing.
+      # a pod list or desktop catalog, FRESH_PODS seconds ago at this run's commit. prod, vendor-v5 and
+      # vendor are dropped only when all three are current and share the same sequence and pins_commit,
+      # because shipped morse-core clients require a prod statement matching vendor-v5's sequence and
+      # commit. A run left with none commits nothing.
       # Rekor v2 entries carry no integrated time, so the age is the certificate's NotBefore, the time
       # pinsig measures its age limits from. Any failure to read or check the newest signs again.
       - id: newest
@@ -370,7 +375,9 @@ jobs:
           set -uo pipefail
           ref=refs/remotes/origin/$STATEMENTS_BRANCH
           current() {
-            local ours=$1 name entry statement bundle commit fresh der run start age
+            local ours=$1 name entry statement bundle commit seq fresh der run start age
+            current_sequence=
+            current_commit=
             name=$(basename "$ours" .statement.json)
             entry=$(git show "$ref:$name/index.json" | jq -ce '.[0] | select(type == "object")') || return 1
             statement=$(jq -r .statement <<<"$entry") && bundle=$(jq -r .bundle <<<"$entry") || return 1
@@ -378,6 +385,8 @@ jobs:
             git show "$ref:$statement" >"$RUNNER_TEMP/newest.statement.json" || return 1
             git show "$ref:$bundle" >"$RUNNER_TEMP/newest.sigstore.json" || return 1
             jq -e --slurpfile ours "$ours" 'del(.time, .sequence, .pins_commit) == ($ours[0] | del(.time, .sequence, .pins_commit))' "$RUNNER_TEMP/newest.statement.json" >/dev/null || return 1
+            seq=$(jq -er '.sequence | select(type == "number")' "$RUNNER_TEMP/newest.statement.json") && [[ $seq =~ ^[1-9][0-9]{0,8}$ ]] || return 1
+            [ "$(jq -r '.sequence // ""' <<<"$entry")" = "$seq" ] && [[ $statement == "$name/$seq-"* ]] || return 1
             commit=$(jq -r .pins_commit "$RUNNER_TEMP/newest.statement.json") && [[ $commit =~ ^[0-9a-f]{40}$ ]] || return 1
             case $name in
               pods-*|desktop) fresh=$FRESH_PODS && [ "$commit" = "$COMMIT" ] || return 1 ;;
@@ -390,11 +399,43 @@ jobs:
             start=$(base64 -d <<<"$der" | openssl x509 -inform DER -noout -startdate) && start=$(date -u -d "${start#notBefore=}" +%s) || return 1
             age=$(($(date -u +%s) - start))
             [ "$age" -ge 0 ] && [ "$age" -lt "$fresh" ] || return 1
+            current_sequence=$seq
+            current_commit=$commit
           }
           if git ls-remote --exit-code origin "refs/heads/$STATEMENTS_BRANCH" >/dev/null && git fetch -q --no-tags origin "+refs/heads/$STATEMENTS_BRANCH:$ref"; then
+            # why: shipped morse-core clients require prod and vendor-v5 at the same sequence and pins_commit.
+            coupled=(prod vendor-v5 vendor)
+            coupled_key=
+            coupled_ok=1
+            for name in "${coupled[@]}"; do
+              ours=$RUNNER_TEMP/signed/$name.statement.json
+              if [ -f "$ours" ] && current "$ours"; then
+                key="$current_sequence:$current_commit"
+                if [ -z "$coupled_key" ]; then
+                  coupled_key=$key
+                elif [ "$key" != "$coupled_key" ]; then
+                  coupled_ok=0
+                  break
+                fi
+              else
+                coupled_ok=0
+                break
+              fi
+            done
+            if [ "$coupled_ok" = 1 ]; then
+              for name in "${coupled[@]}"; do
+                echo "the newest $name statement on $STATEMENTS_BRANCH already signs this, recently enough, so this run does not sign it"
+                rm -- "$RUNNER_TEMP/signed/$name.statement.json"
+              done
+            fi
             for ours in "$RUNNER_TEMP"/signed/*.statement.json; do
+              [ -e "$ours" ] || continue
+              name=$(basename "$ours" .statement.json)
+              case $name in
+                prod|vendor-v5|vendor) continue ;;
+              esac
               if current "$ours"; then
-                echo "the newest $(basename "$ours" .statement.json) statement on $STATEMENTS_BRANCH already signs this, recently enough, so this run does not sign it"
+                echo "the newest $name statement on $STATEMENTS_BRANCH already signs this, recently enough, so this run does not sign it"
                 rm -- "$ours"
               fi
             done

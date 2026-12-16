@@ -714,34 +714,35 @@ jobs:
           skips "the newest statements sign the same images and vendor files an hour ago at another sequence, time and commit"
           branch_of "" "" "" young young young
           skips "the newest statements were signed just under FRESH seconds ago"
-          { put prod "$same" hour '[{}]' 202; put prod "$same | .images[0].revoked |= not" hour '[{}]' 201; } | index prod
+          { put prod "$same | .sequence = 202" hour '[{}]' 202; put prod "$same | .images[0].revoked |= not" hour '[{}]' 201; } | index prod
           put dev "$same" hour | index dev
-          vendor_statements
+          put vendor "$same | .sequence = 202" hour '[{}]' 202 | index vendor
+          put vendor-v5 "$same | .sequence = 202" hour '[{}]' 202 | index vendor-v5
           publish
           skips "the newest prod statement is the same and an older one differs"
           { put prod "$same | .images[0].revoked |= not" hour '[{}]' 202; put prod "$same" hour '[{}]' 201; } | index prod
           put dev "$same" hour | index dev
           vendor_statements
           publish
-          signs "the newest prod statement differs and an older one is the same" prod
+          signs "the newest prod statement differs and an older one is the same" "prod vendor-v5 vendor"
 
           changed() { branch_of "$2" "$3" "${4:-}"; signs "$1" "${5:-}"; }
-          changed "a prod image's revoked differs" "$same" "$same | .images[0].revoked |= not" "" prod
+          changed "a prod image's revoked differs" "$same" "$same | .images[0].revoked |= not" "" "prod vendor-v5 vendor"
           changed "a dev image's revoked differs" "$same | .images[0].revoked |= not" "$same" "" dev
           changed "the newest lists an extra prod image" "$same" "$same | .images += [.images[0] | .pcr0 = (\"f\" * 96)]"
           changed "the newest lacks a prod image" "$same" "$same | .images |= .[1:]"
           changed "the newest has another type" "$same" "$same | .type = \"morse-enclave-pins-v2\""
           changed "the newest is for another environment" "$same" "$same | .environment = \"dev\""
           changed "the newest's pins_commit is not a commit" "$same" "$same | .pins_commit = \"main\""
-          changed "a vendor file's hash differs" "$same" "$same" "$same | .files[\"v4/phala_pins.json\"] = (\"f\" * 64)" vendor
+          changed "a vendor file's hash differs" "$same" "$same" "$same | .files[\"v4/phala_pins.json\"] = (\"f\" * 64)" "prod vendor-v5 vendor"
           changed "the newest lacks a vendor file" "$same" "$same" "$same | del(.files[\"v4/tinfoil_pins.json\"])"
           changed "the newest hashes an extra vendor file" "$same" "$same" "$same | .files[\"v4/other_pins.json\"] = (\"f\" * 64)"
           changed "the newest's vendor statement has another type" "$same" "$same" "$same | .type = \"morse-vendor-pins-v2\""
 
           branch_of "" "" "" hour second hour
-          signs "the newest prod statement was signed by a second attempt" prod
+          signs "the newest prod statement was signed by a second attempt" "prod vendor-v5 vendor"
           branch_of "" "" "" hour hour second
-          signs "the newest vendor statement was signed by a second attempt"
+          signs "the newest vendor statement was signed by a second attempt" "prod vendor-v5 vendor"
           for cert in day stale future; do
             branch_of "" "" "" "$cert" "$cert" "$cert"
             signs "the newest statements' certificates are $cert"
@@ -775,13 +776,54 @@ jobs:
           put prod "$same" hour | index prod
           put vendor "$same" hour | index vendor
           publish
-          signs "the branch has no vendor-v5 index"
+          signs "the branch has no vendor-v5 index" "prod vendor-v5 vendor"
           put dev "$same" hour | index dev
           put prod "$same" hour | index prod
           put vendor "$same" hour | index vendor
           put vendor-v5 "$same | .files[\"v5/phala_pins.json\"] = (\"f\" * 64)" hour | index vendor-v5
           publish
-          signs "the v5 file's hash differs"
+          signs "the v5 file's hash differs" "prod vendor-v5 vendor"
+
+          # Coupled group (prod, vendor-v5, vendor) must share sequence and pins_commit; dev stays independent.
+          other_commit='.sequence = 201 | .time = "2026-11-04T04:43:00Z" | .pins_commit = ("b" * 40)'
+          next_seq='.sequence = 202 | .time = "2026-11-04T04:43:00Z" | .pins_commit = ("b" * 40)'
+          put dev "$next_seq" hour '[{}]' 202 | index dev
+          put prod "$same" hour | index prod
+          vendor_statements
+          publish
+          skips "dev is at another sequence and commit while prod, vendor-v5 and vendor match"
+          put dev "$same" hour | index dev
+          put prod "$next_seq" hour '[{}]' 202 | index prod
+          vendor_statements
+          publish
+          signs "prod is at a newer sequence and commit than vendor-v5 and vendor" "prod vendor-v5 vendor"
+          put dev "$same" hour | index dev
+          put prod "$same" hour | index prod
+          put vendor "$same" hour | index vendor
+          put vendor-v5 "$next_seq" hour '[{}]' 202 | index vendor-v5
+          publish
+          signs "vendor-v5 is at a newer sequence and commit than prod and vendor" "prod vendor-v5 vendor"
+          put dev "$same" hour | index dev
+          put prod "$other_commit" hour | index prod
+          vendor_statements
+          publish
+          signs "prod and vendor-v5 share a sequence but differ in pins_commit" "prod vendor-v5 vendor"
+          put dev "$same" hour | index dev
+          put prod "$same | .sequence = 202" hour '[{}]' 202 | index prod
+          vendor_statements
+          publish
+          signs "prod and vendor-v5 share pins_commit but differ in sequence" "prod vendor-v5 vendor"
+          put dev "$same" hour | index dev
+          put prod "$same" hour | index prod
+          put vendor "$next_seq" hour '[{}]' 202 | index vendor
+          put vendor-v5 "$same" hour | index vendor-v5
+          publish
+          signs "vendor is at another sequence and commit than prod and vendor-v5" "prod vendor-v5 vendor"
+          put dev "$same" hour | index dev
+          put prod "$same" hour '[{}]' 202 | index prod
+          vendor_statements
+          publish
+          signs "prod's index sequence disagrees with its statement sequence" "prod vendor-v5 vendor"
 
           # Writes the dev and vendor statements as the newest does, and prod's index.json as $1.
           prod_index() {
@@ -850,7 +892,7 @@ jobs:
           vendor_statements
           put pods-prod "$at_head" pods-young '[{}]' 301 | index pods-prod
           publish
-          signs "the newest prod statement differs and the pods statement is current" prod
+          signs "the newest prod statement differs and the pods statement is current" "prod vendor-v5 vendor"
           exit $failed
 
   sign-cosignatures:
