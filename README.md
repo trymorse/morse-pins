@@ -21,6 +21,7 @@ A bot makes each commit when Morse's private pins change. Its message says what 
 | `v5/phala_pins.json` | `phala_pins.json` plus `kms_k256_pubkey`, the compressed secp256k1 root key of Phala's key service, which Phala's key service contract on Base lists beside the pinned `key_provider_id`. Every other field is the same as in `phala_pins.json`. Morse's installed apps read the files above, not this one. |
 | `composes/<compose_hash>` | The measured `app_compose` of each pinned Phala gateway release, named by its sha256. |
 | `pods/<environment>/pods.json` | The Ultra pods that fill the pod slots an enclave image's routes declare, for `dev` and for `prod`. Present only for an environment that has a pod list. The second signer below signs each as a `morse-pods-v1` statement. |
+| `desktop-releases.json` | Morse's desktop app releases: one record per `desktop-vX.Y.Z` tag, with the source commit and the sha256 of each package. Records are only added. A release can be revoked, which replaces its record with `{"status": "revoked"}` for good, but never changed. Present once Morse has released a desktop app. The second signer below signs the newest 64 versions as a `morse-desktop-releases-v1` statement. |
 
 ## Signed releases
 
