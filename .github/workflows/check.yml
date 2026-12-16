@@ -892,11 +892,12 @@ jobs:
           fi
           # A short count fails the sign step, and nothing after it commits.
           order=$(yq '[.jobs.sign.steps[] | select(has("id")) | .id] | join(" ")' "$sign_yml")
-          if [ "$order" != "attempt head statements newest enclave cosignatures sign commit" ]; then
+          if [ "$order" != "attempt head statements desktop newest enclave cosignatures sign commit" ]; then
             echo "FAIL: sign's steps are $order"; failed=1
           fi
-          if [ "$(yq '.jobs.sign.steps[] | select(.id == "commit") | .if' "$sign_yml")" != "steps.newest.outputs.current != 'true'" ] ||
-            [ "$(yq '[.jobs.sign.steps[] | select(has("continue-on-error"))] | length' "$sign_yml")" != 0 ]; then
+          if [ "$(yq '.jobs.sign.steps[] | select(.id == "commit") | .if' "$sign_yml")" != "steps.newest.outputs.current != 'true' && steps.sign.outputs.empty != 'true'" ] ||
+            [ "$(yq '[.jobs.sign.steps[] | select(has("continue-on-error")) | .id] | join(" ")' "$sign_yml")" != desktop ] ||
+            [ "$(yq '.jobs.sign.steps[] | select(.id == "desktop") | .["continue-on-error"]' "$sign_yml")" != true ]; then
             echo "FAIL: the commit step can run after the sign step fails"; failed=1
           fi
 
@@ -1199,6 +1200,11 @@ jobs:
           signs "vendor is short three times" 1 5 4 4 2 2 2
           signs "dev's bundle does not verify as a Rekor v2 entry" 1 1 bad 4 4
           TUF_URL=http://127.0.0.1:1 signs "Sigstore's TUF set cannot be read" 1 0
+          printf '{"desktop":1}' >"$run/signed/desktop.statement.json"
+          signs "desktop is short three times but shared statements are witnessed" 0 6 2 2 2 4 4 4
+          if [ -e "$run/signed/desktop.statement.json" ] || [ -e "$run/signed/desktop.sigstore.json" ]; then
+            echo 'FAIL: commit could pick up a desktop statement without enough witnesses'; failed=1
+          fi
           exit $failed
 
   sign-commit:
@@ -1393,7 +1399,7 @@ jobs:
   # The one required check.
   check:
     if: always()
-    needs: [lint, sign-statement, sign-attempt, sign-newest, sign-cosignatures, sign-commit]
+    needs: [lint, sign-statement, sign-attempt, sign-newest, sign-cosignatures, sign-commit, desktop-catalog]
     runs-on: ubuntu-latest
     steps:
       - env:
@@ -1403,4 +1409,75 @@ jobs:
           SIGN_NEWEST: ${{ needs.sign-newest.result }}
           SIGN_COSIGNATURES: ${{ needs.sign-cosignatures.result }}
           SIGN_COMMIT: ${{ needs.sign-commit.result }}
-        run: test "$LINT" = success && test "$SIGN_STATEMENT" = success && test "$SIGN_ATTEMPT" = success && test "$SIGN_NEWEST" = success && test "$SIGN_COSIGNATURES" = success && test "$SIGN_COMMIT" = success
+          DESKTOP_CATALOG: ${{ needs.desktop-catalog.result }}
+        run: test "$LINT" = success && test "$SIGN_STATEMENT" = success && test "$SIGN_ATTEMPT" = success && test "$SIGN_NEWEST" = success && test "$SIGN_COSIGNATURES" = success && test "$SIGN_COMMIT" = success && test "$DESKTOP_CATALOG" = success
+
+  desktop-catalog:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: catalog-cases
+        run: |
+          set -euo pipefail
+          step=$RUNNER_TEMP/desktop.sh
+          yq -e '.jobs.sign.steps[] | select(.id == "desktop") | .run' .github/workflows/sign.yml >"$step"
+          git init -q "$RUNNER_TEMP/catalog-checkout"
+          cd "$RUNNER_TEMP/catalog-checkout"
+          git config user.name 'Catalog workflow check'
+          git config user.email 'catalog-check@users.noreply.github.com'
+          export TIME=2026-12-01T20:00:00Z
+          mkdir -p "$RUNNER_TEMP/signed"
+          jq -cn --arg commit '187e1968268cb77f69e4e39cf732c4aa0d15c3aa' \
+            --arg digest '3053e295863ca28c8f09deff888c2071faddcb1ef7e777a406dfe37e207a3293' '
+              {"desktop-v0.1.0": {status:"active", commit:$commit, files:(
+                  ["Morse.app.tar.gz", "Morse.dmg", "Morse-x64-setup.exe", "Morse-arm64-setup.exe",
+                   "Morse-amd64.deb", "Morse-x86_64.rpm", "Morse-x86_64.AppImage"]
+                  | map({key:.,value:$digest}) | from_entries)}}' >"$RUNNER_TEMP/active.json"
+          printf '%s\n' '{"desktop-v0.1.0":{"status":"revoked"}}' >"$RUNNER_TEMP/revoked.json"
+          sign_input() {
+            cp "$1" desktop-releases.json
+            git add desktop-releases.json
+            git commit -qm 'Catalog snapshot' --allow-empty
+            COMMIT=$(git rev-parse HEAD) SEQUENCE=$(git rev-list --count HEAD) bash "$step"
+          }
+          refuses() {
+            local file=$1 message=$2
+            rm -f "$RUNNER_TEMP/signed/desktop.statement.json"
+            if sign_input "$file" >"$RUNNER_TEMP/refusal" 2>&1; then
+              echo "Accepted $message" >&2; exit 1
+            fi
+            grep -q "$message" "$RUNNER_TEMP/refusal"
+            test ! -e "$RUNNER_TEMP/signed/desktop.statement.json"
+          }
+          sign_input "$RUNNER_TEMP/active.json"
+          jq -e --arg head "$(git rev-parse HEAD)" --arg time "$TIME" --slurpfile catalog "$RUNNER_TEMP/active.json" \
+            '. == {type:"morse-desktop-releases-v1", pins_commit:$head, sequence:1, time:$time, releases:$catalog[0]}' \
+            "$RUNNER_TEMP/signed/desktop.statement.json"
+          printf '{}\n' >"$RUNNER_TEMP/empty.json"
+          refuses "$RUNNER_TEMP/empty.json" 'must not be removed'
+          jq '.["desktop-v0.1.0"].files = {} | .["desktop-v0.1.0"] as $bad | {"desktop-v0.2.0":$bad}' \
+            "$RUNNER_TEMP/active.json" | jq -s 'add' - "$RUNNER_TEMP/active.json" >"$RUNNER_TEMP/bad-name.json"
+          refuses "$RUNNER_TEMP/bad-name.json" 'invalid desktop release record'
+          printf '%s\n' '{"desktop-v0.1.0":{},"desktop-v0.1.0":{}}' >"$RUNNER_TEMP/duplicate.json"
+          refuses "$RUNNER_TEMP/duplicate.json" 'duplicate catalog key'
+          sign_input "$RUNNER_TEMP/revoked.json"
+          jq -e '.releases["desktop-v0.1.0"] == {status:"revoked"}' "$RUNNER_TEMP/signed/desktop.statement.json"
+          refuses "$RUNNER_TEMP/active.json" 'revocation is permanent'
+          jq --slurpfile revoked "$RUNNER_TEMP/revoked.json" '
+            .["desktop-v0.1.0"] as $release | $revoked[0] +
+            (reduce range(1;101) as $n ({}; .["desktop-v0.2.\($n)"] = $release)) |
+            .["desktop-v0.2.68"] = {status:"revoked"}' "$RUNNER_TEMP/active.json" >"$RUNNER_TEMP/long-history.json"
+          test "$(wc -c <"$RUNNER_TEMP/long-history.json")" -gt 65536
+          sign_input "$RUNNER_TEMP/long-history.json"
+          jq -e --slurpfile history "$RUNNER_TEMP/long-history.json" '.releases |
+            length == 64 and .["desktop-v0.2.100"] == $history[0]["desktop-v0.2.100"] and
+            .["desktop-v0.2.69"] == $history[0]["desktop-v0.2.69"] and
+            .["desktop-v0.2.68"] == {status:"revoked"} and .["desktop-v0.2.67"] == {status:"archived"} and
+            .["desktop-v0.2.37"] == {status:"archived"} and .["desktop-v0.2.36"] == null' \
+            "$RUNNER_TEMP/signed/desktop.statement.json"
+          jq 'del(.["desktop-v0.1.0"])' "$RUNNER_TEMP/long-history.json" >"$RUNNER_TEMP/removed-old.json"
+          refuses "$RUNNER_TEMP/removed-old.json" 'must not be removed'
+          jq '.["desktop-v0.1.0"] = .["desktop-v0.2.100"]' "$RUNNER_TEMP/long-history.json" >"$RUNNER_TEMP/revived-old.json"
+          refuses "$RUNNER_TEMP/revived-old.json" 'revocation is permanent'

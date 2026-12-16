@@ -2,7 +2,7 @@ name: sign
 
 # Signs one statement per environment listing its enclave images, two statements hashing the
 # vendor pins, one for each format, one statement per environment that holds a routes file, hashing
-# it, and one per environment that holds a pod list, hashing it, with Sigstore keyless signing logged
+# it, one per environment that holds a pod list, hashing it, and the desktop release catalog, with Sigstore keyless signing logged
 # to Rekor v2, and commits each statement and its bundle to the statements/images branch. An enclave
 # hands its task keys only to an image that such a statement lists, and takes vendor pins, a routes
 # file newer than its own, or the pods that fill its pod slots, only from such a statement. It
@@ -277,10 +277,88 @@ jobs:
               {type: "morse-pods-v1", environment: $environment, sequence: $sequence, pins_commit: $commit, time: $time,
                files: {"pods/\($environment)/pods.json": $hash}}' >"$RUNNER_TEMP/signed/pods-$environment.statement.json"
           done
+      - id: desktop
+        name: Bind the desktop catalog to this signing commit
+        continue-on-error: true
+        env:
+          COMMIT: ${{ steps.head.outputs.commit }}
+          SEQUENCE: ${{ steps.head.outputs.sequence }}
+          TIME: ${{ steps.head.outputs.time }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json
+          import os
+          import pathlib
+          import re
+          import subprocess
+
+          def git(*args):
+              return subprocess.check_output(['git', *args])
+
+          def unique(pairs):
+              result = {}
+              for key, value in pairs:
+                  if key in result:
+                      raise ValueError(f'duplicate catalog key: {key}')
+                  result[key] = value
+              return result
+
+          file = 'desktop-releases.json'
+          commit = os.environ['COMMIT']
+          names = {'Morse.app.tar.gz', 'Morse.dmg', 'Morse-x64-setup.exe', 'Morse-arm64-setup.exe',
+                   'Morse-amd64.deb', 'Morse-x86_64.rpm', 'Morse-x86_64.AppImage'}
+
+          def snapshot(revision, previous):
+              entry = git('ls-tree', revision, '--', file)
+              if not entry.startswith(b'100644 blob '):
+                  raise ValueError('desktop catalog must remain a regular tracked file')
+              catalog = json.loads(git('show', f'{revision}:{file}'), object_pairs_hook=unique)
+              if not isinstance(catalog, dict) or not previous.keys() <= catalog.keys():
+                  raise ValueError('desktop records must not be removed; revoke them instead')
+              for tag, release in catalog.items():
+                  if not re.fullmatch(r'desktop-v(?:0|[1-9][0-9]{0,18})(?:\.(?:0|[1-9][0-9]{0,18})){2}', tag):
+                      raise ValueError(f'invalid desktop tag: {tag}')
+                  if release == {'status': 'revoked'}:
+                      continue
+                  if tag in previous and previous[tag] != release:
+                      raise ValueError(f'{tag}: published files cannot change and revocation is permanent')
+                  if (not isinstance(release, dict) or set(release) != {'status', 'commit', 'files'}
+                          or release['status'] != 'active' or not re.fullmatch(r'[0-9a-f]{40}', release['commit'])
+                          or not isinstance(release['files'], dict) or set(release['files']) != names
+                          or not all(re.fullmatch(r'[0-9a-f]{64}', digest) for digest in release['files'].values())):
+                      raise ValueError(f'{tag}: invalid desktop release record')
+              return catalog
+
+          revisions = git('log', '--first-parent', '--full-history', '--reverse', '--format=%H', commit, '--', file).decode().splitlines()
+          if not revisions:
+              raise SystemExit(0)
+          previous = {}
+          # why: only protected main defines revocation history; statements/index data cannot reset it.
+          for revision in revisions:
+              try:
+                  previous = snapshot(revision, previous)
+              except (ValueError, TypeError) as error:
+                  if revision == revisions[-1]:
+                      raise
+                  print(f'Skipping rejected catalog revision {revision}: {error}')
+          # why: limit the downloadable proof, not protected main's permanent release and revocation history.
+          newest = sorted(previous, key=lambda tag: tuple(map(int, tag[9:].split('.'))), reverse=True)[:64]
+          catalog = {
+              tag: previous[tag] if index < 32 or previous[tag]['status'] == 'revoked' else {'status': 'archived'}
+              for index, tag in enumerate(newest)
+          }
+          statement = {'type': 'morse-desktop-releases-v1', 'pins_commit': commit, 'releases': catalog,
+                       'sequence': int(os.environ['SEQUENCE']), 'time': os.environ['TIME']}
+          output = pathlib.Path(os.environ['RUNNER_TEMP']) / 'signed/desktop.statement.json'
+          pending = output.with_suffix('.pending')
+          pending.write_text(json.dumps(statement, sort_keys=True, separators=(',', ':')), encoding='ascii')
+          pending.replace(output)
+          PY
       # Drops from signed/ each statement whose newest on the branch's index.json lists the same
-      # images, vendor hashes, routes file and base, or pod list, was signed by this file at the commit
+      # images, vendor hashes, routes file and base, pod list or desktop catalog, was signed by this file at the commit
       # it names in a first attempt, and has a certificate issued less than FRESH seconds ago, or, for
-      # a pod list, FRESH_PODS seconds ago at this run's commit. A run left with none commits nothing.
+      # a pod list or desktop catalog, FRESH_PODS seconds ago at this run's commit. A run left with none commits nothing.
       # Rekor v2 entries carry no integrated time, so the age is the certificate's NotBefore, the time
       # pinsig measures its age limits from. Any failure to read or check the newest signs again.
       - id: newest
@@ -302,7 +380,7 @@ jobs:
             jq -e --slurpfile ours "$ours" 'del(.time, .sequence, .pins_commit) == ($ours[0] | del(.time, .sequence, .pins_commit))' "$RUNNER_TEMP/newest.statement.json" >/dev/null || return 1
             commit=$(jq -r .pins_commit "$RUNNER_TEMP/newest.statement.json") && [[ $commit =~ ^[0-9a-f]{40}$ ]] || return 1
             case $name in
-              pods-*) fresh=$FRESH_PODS && [ "$commit" = "$COMMIT" ] || return 1 ;;
+              pods-*|desktop) fresh=$FRESH_PODS && [ "$commit" = "$COMMIT" ] || return 1 ;;
               *) fresh=$FRESH ;;
             esac
             "$RUNNER_TEMP/cosign" verify-blob --bundle "$RUNNER_TEMP/newest.sigstore.json" --use-signed-timestamps --certificate-identity "$IDENTITY" --certificate-oidc-issuer "$ISSUER" \
@@ -632,7 +710,7 @@ jobs:
       # in time is not repaired: the statement is signed again, which makes a fresh signature, a new
       # entry and a new checkpoint, up to TRIES signatures a statement. Rekor v2 does not wait for slow
       # witnesses, so a short checkpoint is expected now and then. A statement still short after TRIES
-      # signatures fails the run, which commits nothing, and the next scheduled run signs again. A short
+      # signatures fails the run for shared statements. A failed desktop statement is left unpublished. A short
       # entry stays in the log, which costs nothing.
       - id: sign
         if: steps.newest.outputs.current != 'true'
@@ -650,25 +728,38 @@ jobs:
             bundle=${statement%.statement.json}.sigstore.json
             for try in $(seq "$TRIES"); do
               rm -f -- "$bundle"
-              "$cosign" sign-blob --yes --signing-config "$SIGNING_CONFIG" --bundle "$bundle" "$statement"
-              "$cosign" verify-blob --bundle "$bundle" --use-signed-timestamps --certificate-identity "$IDENTITY" --certificate-oidc-issuer "$ISSUER" \
-                --certificate-github-workflow-sha "$COMMIT" "$statement"
-              status=0
-              "$checker" count "$tuf" "$bundle" || status=$?
-              [ "$status" -ne 0 ] || continue 2
-              [ "$status" -eq 2 ] || { echo "::error::the bundle of $(basename "$statement") does not verify as a Rekor v2 entry, so nothing is committed." >&2; exit 1; }
-              echo "::warning::signature $try of $TRIES of $(basename "$statement") has too few cosignatures, so it is signed again."
+              if "$cosign" sign-blob --yes --signing-config "$SIGNING_CONFIG" --bundle "$bundle" "$statement" &&
+                "$cosign" verify-blob --bundle "$bundle" --use-signed-timestamps --certificate-identity "$IDENTITY" --certificate-oidc-issuer "$ISSUER" \
+                  --certificate-github-workflow-sha "$COMMIT" "$statement"; then
+                status=0
+                "$checker" count "$tuf" "$bundle" || status=$?
+                [ "$status" -ne 0 ] || continue 2
+                if [ "$status" -eq 2 ]; then
+                  echo "::warning::signature $try of $TRIES of $(basename "$statement") has too few cosignatures, so it is signed again."
+                  continue
+                fi
+              fi
+              break
             done
-            echo "::error::$TRIES signatures in a row of $(basename "$statement") had too few cosignatures, so nothing is committed. The next scheduled run signs again." >&2
+            if [ "$(basename "$statement")" = desktop.statement.json ]; then
+              echo "::warning::No witnessed desktop catalog is ready; keeping the last signed catalog."
+              rm -f -- "$statement" "$bundle"
+              continue
+            fi
+            echo "::error::No witnessed bundle for $(basename "$statement"), so nothing is committed. The next scheduled run signs again." >&2
             exit 1
           done
+          if ! compgen -G "$RUNNER_TEMP/signed/*.statement.json" >/dev/null; then
+            echo 'empty=true' >>"$GITHUB_OUTPUT"
+          fi
       # Commits each statement and its bundle as <name>/<sequence>-<time>.statement.json and
-      # .sigstore.json, and <name>/index.json, to the statements branch, on top of what it holds. The
+      # .sigstore.json, and <name>/index.json, to the statements branch, on top of what it holds.
+      # The desktop envelope also carries the matching statement and bundle in desktop/latest.json. The
       # index names the 10 statements of the name with the highest sequence, highest first, and the
       # newest first within one sequence, which is the order the door's host offers them in. A push
       # by GITHUB_TOKEN starts no workflow, so this commit cannot start another run.
       - id: commit
-        if: steps.newest.outputs.current != 'true'
+        if: steps.newest.outputs.current != 'true' && steps.sign.outputs.empty != 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           SEQUENCE: ${{ steps.head.outputs.sequence }}
@@ -700,7 +791,13 @@ jobs:
           names=()
           for statement in "$RUNNER_TEMP"/signed/*.statement.json; do
             name=$(basename "$statement" .statement.json)
-            [[ $name =~ ^(dev|prod|vendor|vendor-v5|routes-dev|routes-prod|pods-dev|pods-prod)$ ]] || { echo "::error::unknown statement $name" >&2; exit 1; }
+            [[ $name =~ ^(dev|prod|vendor|vendor-v5|routes-dev|routes-prod|pods-dev|pods-prod|desktop)$ ]] || { echo "::error::unknown statement $name" >&2; exit 1; }
+            if [ "$name" = desktop ]; then
+              # why: readers must see the statement and matching bundle from the same branch revision.
+              jq -cn --rawfile statement "$statement" --rawfile bundle "${statement%.statement.json}.sigstore.json" \
+                '{statement: $statement, bundle: $bundle}' >"$RUNNER_TEMP/desktop-latest.json"
+              git update-index --add --cacheinfo "100644,$(git hash-object -w -- "$RUNNER_TEMP/desktop-latest.json"),desktop/latest.json"
+            fi
             names+=("$name")
             for suffix in statement.json sigstore.json; do
               path=$name/$SEQUENCE-$stamp.$suffix
