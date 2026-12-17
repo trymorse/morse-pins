@@ -934,7 +934,7 @@ jobs:
           fi
           # A short count fails the sign step, and nothing after it commits.
           order=$(yq '[.jobs.sign.steps[] | select(has("id")) | .id] | join(" ")' "$sign_yml")
-          if [ "$order" != "attempt head statements desktop newest enclave cosignatures sign commit" ]; then
+          if [ "$order" != "attempt wait head statements desktop newest enclave cosignatures sign commit" ]; then
             echo "FAIL: sign's steps are $order"; failed=1
           fi
           if [ "$(yq '.jobs.sign.steps[] | select(.id == "commit") | .if' "$sign_yml")" != "steps.newest.outputs.current != 'true' && steps.sign.outputs.empty != 'true'" ] ||
@@ -1384,6 +1384,35 @@ jobs:
             lists "$name" 1000-20261110T004000Z
           done
           lists routes-prod 1000-20261110T003000Z
+          # desktop/latest.json carries the statement and bundle desktop/index.json ranks first, so a late
+          # first attempt of an older commit, which ranks below, leaves it at the newer one.
+          latest() { show desktop/latest.json | jq -c .; }
+          sequence=1000
+          signed desktop
+          run 1000 2026-11-10T00:50:00Z || { echo "FAIL: a run with a desktop statement failed:"; cat "$work/log"; failed=1; }
+          newer=$(jq -cn --rawfile statement "$out/signed/desktop.statement.json" --rawfile bundle "$out/signed/desktop.sigstore.json" \
+            '{statement: $statement, bundle: $bundle}')
+          if [ "$(latest)" != "$newer" ]; then
+            echo "FAIL: desktop/latest.json is $(latest), not the statement and bundle signed at sequence 1000"; failed=1
+          fi
+          sequence=999
+          signed desktop
+          run 999 2026-11-10T00:55:00Z || { echo "FAIL: a late desktop run of an older commit failed:"; cat "$work/log"; failed=1; }
+          lists desktop 1000-20261110T005000Z 999-20261110T005500Z
+          if [ "$(latest)" != "$newer" ]; then
+            echo "FAIL: a late run at sequence 999 moved desktop/latest.json back to $(latest)"; failed=1
+          fi
+          sequence=1000
+          signed desktop
+          printf '{"statement":"desktop 1000 again"}' >"$out/signed/desktop.statement.json"
+          printf '{"bundle":"desktop 1000 again"}' >"$out/signed/desktop.sigstore.json"
+          run 1000 2026-11-10T01:50:00Z || { echo "FAIL: a desktop run signing sequence 1000 again failed:"; cat "$work/log"; failed=1; }
+          again=$(jq -cn --rawfile statement "$out/signed/desktop.statement.json" --rawfile bundle "$out/signed/desktop.sigstore.json" \
+            '{statement: $statement, bundle: $bundle}')
+          lists desktop 1000-20261110T015000Z 1000-20261110T005000Z 999-20261110T005500Z
+          if [ "$(latest)" != "$again" ]; then
+            echo "FAIL: signing sequence 1000 again left desktop/latest.json at $(latest)"; failed=1
+          fi
           before=$(tip)
           for name in routes routes-staging staging pods pods-staging; do
             sequence=1001
@@ -1438,10 +1467,156 @@ jobs:
           fi
           exit $failed
 
+  # GitHub starts few of sign.yml's scheduled runs, hours apart, and a pod list or desktop catalog is
+  # taken only within two hours of its signing, so a run at a commit that holds one signs it again in
+  # later rounds while the commit is main's head. Tests how many rounds a run gets and when a later
+  # round signs or stops.
+  sign-rounds:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: |
+          set -euo pipefail
+          failed=0
+          sign_yml=$PWD/.github/workflows/sign.yml
+          work=$RUNNER_TEMP/rounds
+          mkdir -p "$work/bin" "$work/nosleep"
+          yq -e '.jobs.rounds.steps[] | select(.id == "rounds") | .run' "$sign_yml" >"$work/rounds.sh"
+          yq -e '.jobs.sign.steps[] | select(.id == "wait") | .run' "$sign_yml" >"$work/wait.sh"
+          keep=$(yq -e '.jobs.rounds.steps[] | select(.id == "rounds") | .env.KEEP_ROUNDS' "$sign_yml")
+          keep_after=$(yq -e '.jobs.sign.steps[] | select(.id == "wait") | .env.KEEP_AFTER' "$sign_yml")
+          fresh_pods=$(yq -e '.jobs.sign.steps[] | select(.id == "newest") | .env.FRESH_PODS' "$sign_yml")
+          branch=$(yq -e '.jobs.sign.env.STATEMENTS_BRANCH' "$sign_yml")
+
+          # A later round signs again past FRESH_PODS, with half an hour left to sign before two hours,
+          # and the rounds outlast the longest gap between scheduled runs GitHub started here, 26.5 hours.
+          if [ "$keep_after" -le "$fresh_pods" ] || [ "$keep_after" -gt 5400 ]; then
+            echo "FAIL: a later round waits $keep_after seconds, not over $fresh_pods and at most 5400"; failed=1
+          fi
+          if [ $((keep * keep_after)) -lt 95400 ]; then
+            echo "FAIL: $keep rounds of $keep_after seconds last less than 26.5 hours"; failed=1
+          fi
+          if [ "$(yq '.jobs.sign.strategy | [.["max-parallel"], .["fail-fast"], .matrix.round] | join(" ")' "$sign_yml")" != \
+            "1 false $(printf '%s{{ fromJSON(needs.rounds.outputs.rounds) }}' '$')" ]; then
+            echo "FAIL: sign's rounds do not run one at a time, each after a failed one, as the rounds job lists them"; failed=1
+          fi
+          if [ "$(yq '.jobs.sign.steps[] | select(.id == "wait") | .if' "$sign_yml")" != "matrix.round != 0" ]; then
+            echo "FAIL: the wait step does not skip the first round"; failed=1
+          fi
+
+          # The rounds job's list for a checkout holding the files given, in the run attempt given.
+          rounds() {
+            local attempt=$1 dir
+            shift
+            dir=$(mktemp -d)
+            git -c init.defaultBranch=main init -q "$dir"
+            touch "$dir/enclave_pins.json"
+            for file in "$@"; do mkdir -p "$dir/$(dirname "$file")" && echo '{}' >"$dir/$file"; done
+            git -C "$dir" add -A
+            git -C "$dir" -c user.name=check -c user.email=check@example.com commit -qm pins
+            (cd "$dir" && GITHUB_OUTPUT="$dir.out" GITHUB_RUN_ATTEMPT=$attempt KEEP_ROUNDS=$keep bash --noprofile --norc -eo pipefail "$work/rounds.sh")
+            sed -n 's/^rounds=//p' "$dir.out"
+          }
+          all=$(jq -cn --argjson keep "$keep" '[range(0; $keep + 1)]')
+          for files in "" "routes/prod/routes.json routes/prod/base"; do
+            # shellcheck disable=SC2086 # why: each case lists its files split on spaces.
+            got=$(rounds 1 $files)
+            [ "$got" = "[0]" ] || { echo "FAIL: a commit holding '$files' signs in rounds $got, not [0]"; failed=1; }
+          done
+          for files in pods/prod/pods.json pods/dev/pods.json desktop-releases.json; do
+            got=$(rounds 1 "$files")
+            [ "$got" = "$all" ] || { echo "FAIL: a commit holding $files signs in rounds $got, not $all"; failed=1; }
+          done
+          got=$(rounds 2 pods/prod/pods.json)
+          [ "$got" = "[0]" ] || { echo "FAIL: a second attempt signs in rounds $got, not [0]"; failed=1; }
+
+          # Builds a pins main at a commit holding a prod pod list and a desktop catalog, and a statements
+          # branch whose newest pods-prod and desktop statements name the commits and times given.
+          origin=$work/origin.git
+          repo=$work/repo
+          git init -q --bare "$origin"
+          git -c init.defaultBranch=main init -q "$repo"
+          mkdir -p "$repo/pods/prod"
+          echo '{}' >"$repo/pods/prod/pods.json"
+          echo '{}' >"$repo/desktop-releases.json"
+          git -C "$repo" add -A
+          git -C "$repo" -c user.name=check -c user.email=check@example.com commit -qm pins
+          git -C "$repo" remote add origin "$origin"
+          git -C "$repo" push -q origin HEAD:refs/heads/main
+          commit=$(git -C "$repo" rev-parse HEAD)
+          other=$(printf 'd%.0s' {1..40})
+          stamp() { date -u -d "@$1" +%Y-%m-%dT%H:%M:%SZ; }
+          statements() {
+            local pods_commit=$1 pods_time=$2 desktop_commit=$3 desktop_time=$4 dir name commit time path
+            dir=$(mktemp -d)
+            git -c init.defaultBranch=main init -q "$dir"
+            for name in pods-prod desktop; do
+              case $name in
+                pods-prod) commit=$pods_commit time=$(stamp "$pods_time") ;;
+                desktop) commit=$desktop_commit time=$(stamp "$desktop_time") ;;
+              esac
+              path=$name/7-${time//[-:]/}.statement.json
+              mkdir -p "$dir/$name"
+              jq -cn --arg commit "$commit" '{pins_commit: $commit}' >"$dir/$path"
+              jq -cn --arg path "$path" --arg time "$time" '[{sequence: 7, time: $time, statement: $path, bundle: ($path | sub("statement"; "sigstore"))}]' >"$dir/$name/index.json"
+            done
+            git -C "$dir" add -A
+            git -C "$dir" -c user.name=check -c user.email=check@example.com commit -qm statements
+            git -C "$dir" push -q --force "$origin" "HEAD:refs/heads/$branch"
+          }
+          printf '#!/bin/sh\necho "$*" >>"%s"\n' "$work/gh.log" >"$work/bin/gh"
+          printf '#!/bin/sh\n' >"$work/nosleep/sleep"
+          chmod +x "$work/bin/gh" "$work/nosleep/sleep"
+          # Runs the wait step for at most $1 seconds, with MIN_WAIT $2, and prints its exit status.
+          wait_step() {
+            local status=0
+            rm -f "$work/gh.log"
+            (cd "$repo" && PATH="$path_dirs:$PATH" GH_TOKEN=token COMMIT="$commit" KEEP_AFTER="$keep_after" MIN_WAIT="$2" POLL=1 \
+              STATEMENTS_BRANCH="$branch" GITHUB_REPOSITORY=trymorse/morse-pins GITHUB_RUN_ID=7 \
+              timeout "$1" bash --noprofile --norc -o pipefail "$work/wait.sh" >"$work/log" 2>&1) || status=$?
+            echo "$status"
+          }
+          path_dirs=$work/bin
+          now=$(date -u +%s)
+          due=$((now - keep_after - 60))
+
+          statements "$commit" "$due" "$commit" "$due"
+          got=$(wait_step 30 0)
+          [ "$got" = 0 ] || { echo "FAIL: a round with both statements due did not go on to sign but exited $got:"; cat "$work/log"; failed=1; }
+          statements "$commit" "$now" "$commit" "$due"
+          got=$(wait_step 30 0)
+          [ "$got" = 0 ] || { echo "FAIL: a round with the desktop statement due did not go on to sign but exited $got:"; cat "$work/log"; failed=1; }
+          statements "$commit" "$now" "$other" "$now"
+          got=$(wait_step 30 0)
+          [ "$got" = 0 ] || { echo "FAIL: a round whose newest desktop statement is at another commit did not go on to sign but exited $got:"; cat "$work/log"; failed=1; }
+          statements "$commit" "$now" "$commit" "$now"
+          got=$(wait_step 5 0)
+          [ "$got" = 124 ] || { echo "FAIL: a round with nothing due did not wait but exited $got:"; cat "$work/log"; failed=1; }
+          statements "$commit" "$due" "$commit" "$due"
+          got=$(wait_step 5 600)
+          [ "$got" = 124 ] || { echo "FAIL: a round did not wait MIN_WAIT first but exited $got:"; cat "$work/log"; failed=1; }
+          if [ -e "$work/gh.log" ]; then
+            echo "FAIL: a round at main's head called gh: $(cat "$work/gh.log")"; failed=1
+          fi
+
+          git -C "$repo" -c user.name=check -c user.email=check@example.com commit -q --allow-empty -m newer
+          git -C "$repo" push -q origin HEAD:refs/heads/main
+          path_dirs=$work/bin:$work/nosleep
+          statements "$commit" "$now" "$commit" "$now"
+          got=$(wait_step 30 600)
+          if [ "$got" != 1 ]; then
+            echo "FAIL: a round after main moved did not stop but exited $got:"; cat "$work/log"; failed=1
+          elif [ "$(cat "$work/gh.log" 2>/dev/null)" != "api -X POST repos/trymorse/morse-pins/actions/runs/7/cancel" ]; then
+            echo "FAIL: a round after main moved did not cancel its run but called gh with: $(cat "$work/gh.log" 2>/dev/null)"; failed=1
+          fi
+          exit $failed
+
   # The one required check.
   check:
     if: always()
-    needs: [lint, sign-statement, sign-attempt, sign-newest, sign-cosignatures, sign-commit, desktop-catalog]
+    needs: [lint, sign-statement, sign-attempt, sign-newest, sign-cosignatures, sign-commit, sign-rounds, desktop-catalog]
     runs-on: ubuntu-latest
     steps:
       - env:
@@ -1451,8 +1626,9 @@ jobs:
           SIGN_NEWEST: ${{ needs.sign-newest.result }}
           SIGN_COSIGNATURES: ${{ needs.sign-cosignatures.result }}
           SIGN_COMMIT: ${{ needs.sign-commit.result }}
+          SIGN_ROUNDS: ${{ needs.sign-rounds.result }}
           DESKTOP_CATALOG: ${{ needs.desktop-catalog.result }}
-        run: test "$LINT" = success && test "$SIGN_STATEMENT" = success && test "$SIGN_ATTEMPT" = success && test "$SIGN_NEWEST" = success && test "$SIGN_COSIGNATURES" = success && test "$SIGN_COMMIT" = success && test "$DESKTOP_CATALOG" = success
+        run: test "$LINT" = success && test "$SIGN_STATEMENT" = success && test "$SIGN_ATTEMPT" = success && test "$SIGN_NEWEST" = success && test "$SIGN_COSIGNATURES" = success && test "$SIGN_COMMIT" = success && test "$SIGN_ROUNDS" = success && test "$DESKTOP_CATALOG" = success
 
   desktop-catalog:
     runs-on: ubuntu-latest

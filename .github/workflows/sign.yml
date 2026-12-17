@@ -16,10 +16,14 @@ name: sign
 # prod, vendor-v5 and vendor are kept or re-signed together so they always share one sequence and
 # pins_commit.
 # A pod list's reader takes only a statement whose pins_commit is main's head, signed within two
-# hours (podpins.FreshFor and its walk in Morse), so every push to main runs, whatever it changes,
-# and the schedule runs every 15 minutes, which signs a commit whose push run GitHub dropped or
-# delayed and signs an unchanged list again an hour on. The minutes avoid the top of the hour, when
-# GitHub delays or drops scheduled runs most.
+# hours (podpins.FreshFor and its walk in Morse), and the desktop updater takes a catalog only within
+# two hours too, so every push to main runs, whatever it changes. GitHub starts few of the scheduled
+# runs asked for, hours apart: 2 in the 37 hours after this schedule asked for 4 an hour, and gaps of
+# up to 26 hours before. So a run at a commit that holds a pod list or a desktop catalog signs them
+# again itself, in up to KEEP_ROUNDS more rounds about an hour apart, while its commit is main's
+# head. The schedule signs a commit whose push run GitHub dropped, and starts the rounds again on a
+# quiet main once a run's rounds end. The minutes avoid the top of the hour, when GitHub delays or
+# drops scheduled runs most.
 on:
   push:
     branches: [main]
@@ -29,15 +33,51 @@ on:
 permissions:
   contents: read
 
+# why: one run at a time commits to the statements branch, so no two commits race on it. A run in its
+# later rounds holds the group, and a round that is waiting cancels the run within a minute of main
+# moving, so the run of the new head waits behind it for minutes, not hours.
 concurrency:
   group: sign
   cancel-in-progress: false
 
 jobs:
-  sign:
+  # Round 0 signs as every run does. A commit that holds a pod list or a desktop catalog gets KEEP_ROUNDS
+  # more, one after another, which keep them under two hours old for about a day while the commit is
+  # main's head, which outlasts the gaps between the scheduled runs GitHub has started here.
+  rounds:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 5
+    outputs:
+      rounds: ${{ steps.rounds.outputs.rounds }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: rounds
+        env:
+          KEEP_ROUNDS: 24
+        run: |
+          set -euo pipefail
+          keep=0
+          # why: a re-run signs nothing readers accept, so its sign job fails once, not once a round.
+          if [ "$GITHUB_RUN_ATTEMPT" = 1 ] && [ -n "$(git ls-tree --name-only HEAD -- pods desktop-releases.json)" ]; then
+            keep=$KEEP_ROUNDS
+          fi
+          echo "rounds=$(jq -cn --argjson keep "$keep" '[range(0; $keep + 1)]')" >>"$GITHUB_OUTPUT"
+  sign:
+    needs: rounds
+    strategy:
+      # why: a round that fails, such as on a checkpoint too few witnesses cosigned, leaves the next round to sign.
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        round: ${{ fromJSON(needs.rounds.outputs.rounds) }}
+    runs-on: ubuntu-latest
+    # why: a later round first waits up to 80 minutes for its statements to come due.
+    timeout-minutes: ${{ matrix.round == 0 && 30 || 110 }}
     permissions:
+      # why: a later round cancels its own run once main moves; see the wait step.
+      actions: write
       contents: write
       id-token: write
     env:
@@ -73,6 +113,64 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
+      # From the second round on, waits until the newest statement of a pod list or desktop catalog this
+      # commit holds is due to be signed again, KEEP_AFTER seconds after its time. That time is when its run
+      # started, a few minutes before its certificate, so newest finds it past FRESH_PODS by then and the
+      # later steps sign it again, as the first round did. A statement at another commit, or none, is due
+      # at once, and a round waits MIN_WAIT first, so a round that could not sign does not start the next
+      # at once. Once main has moved, this run's certificate can only name a commit that is no longer the
+      # head, and a push run of the new head waits behind it for the sign group, so it cancels itself.
+      - id: wait
+        if: matrix.round != 0
+        timeout-minutes: 80
+        env:
+          GH_TOKEN: ${{ github.token }}
+          COMMIT: ${{ github.sha }}
+          KEEP_AFTER: 4200
+          MIN_WAIT: 600
+          POLL: 60
+        run: |
+          set -uo pipefail
+          ref=refs/remotes/origin/$STATEMENTS_BRANCH
+          names=()
+          [ ! -f desktop-releases.json ] || names+=(desktop)
+          for environment in dev prod; do
+            [ ! -f "pods/$environment/pods.json" ] || names+=("pods-$environment")
+          done
+          [ ${#names[@]} -gt 0 ] || { echo "::error::this round has no pod list or desktop catalog to keep" >&2; exit 1; }
+          # Prints when the first of names is due: its newest statement's time and KEEP_AFTER, or 0.
+          due() {
+            local name entry signed_at signed_commit when=
+            git fetch -q --no-tags origin "+refs/heads/$STATEMENTS_BRANCH:$ref" || { echo 0; return; }
+            for name in "${names[@]}"; do
+              entry=$(git show "$ref:$name/index.json" 2>/dev/null | jq -ce '.[0] | select(type == "object")') || { echo 0; return; }
+              signed_commit=$(git show "$ref:$(jq -r .statement <<<"$entry")" 2>/dev/null | jq -r '.pins_commit // ""')
+              if [ "$signed_commit" != "$COMMIT" ] || ! signed_at=$(date -u -d "$(jq -r '.time // ""' <<<"$entry")" +%s 2>/dev/null); then
+                echo 0
+                return
+              fi
+              if [ -z "$when" ] || [ $((signed_at + KEEP_AFTER)) -lt "$when" ]; then
+                when=$((signed_at + KEEP_AFTER))
+              fi
+            done
+            echo "$when"
+          }
+          earliest=$(($(date -u +%s) + MIN_WAIT))
+          while :; do
+            if head=$(git ls-remote --exit-code origin refs/heads/main) && [ "${head%%[[:space:]]*}" != "$COMMIT" ]; then
+              echo "main is at ${head%%[[:space:]]*}, not $COMMIT, so this run stops and the run of the new head signs it"
+              gh api -X POST "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/cancel" >/dev/null
+              sleep 300
+              echo "::error::run $GITHUB_RUN_ID was not cancelled, so this round signs nothing" >&2
+              exit 1
+            fi
+            now=$(date -u +%s)
+            if [ "$now" -ge "$earliest" ] && [ "$now" -ge "$(due)" ]; then
+              echo "${names[*]} are due to be signed again at $COMMIT"
+              exit 0
+            fi
+            sleep "$POLL"
+          done
       - run: |
           curl -fsSLo "$RUNNER_TEMP/cosign" "https://github.com/sigstore/cosign/releases/download/$COSIGN_VERSION/cosign-linux-amd64"
           echo "$COSIGN_SHA256  $RUNNER_TEMP/cosign" | sha256sum -c
@@ -795,7 +893,7 @@ jobs:
           fi
       # Commits each statement and its bundle as <name>/<sequence>-<time>.statement.json and
       # .sigstore.json, and <name>/index.json, to the statements branch, on top of what it holds.
-      # The desktop envelope also carries the matching statement and bundle in desktop/latest.json. The
+      # desktop/latest.json also carries the statement and bundle that desktop/index.json ranks first. The
       # index names the 10 statements of the name with the highest sequence, highest first, and the
       # newest first within one sequence, which is the order the door's host offers them in. A push
       # by GITHUB_TOKEN starts no workflow, so this commit cannot start another run.
@@ -833,12 +931,6 @@ jobs:
           for statement in "$RUNNER_TEMP"/signed/*.statement.json; do
             name=$(basename "$statement" .statement.json)
             [[ $name =~ ^(dev|prod|vendor|vendor-v5|routes-dev|routes-prod|pods-dev|pods-prod|desktop)$ ]] || { echo "::error::unknown statement $name" >&2; exit 1; }
-            if [ "$name" = desktop ]; then
-              # why: readers must see the statement and matching bundle from the same branch revision.
-              jq -cn --rawfile statement "$statement" --rawfile bundle "${statement%.statement.json}.sigstore.json" \
-                '{statement: $statement, bundle: $bundle}' >"$RUNNER_TEMP/desktop-latest.json"
-              git update-index --add --cacheinfo "100644,$(git hash-object -w -- "$RUNNER_TEMP/desktop-latest.json"),desktop/latest.json"
-            fi
             names+=("$name")
             for suffix in statement.json sigstore.json; do
               path=$name/$SEQUENCE-$stamp.$suffix
@@ -856,6 +948,16 @@ jobs:
               [ -n "$(git ls-files -- "$bundle")" ] || { echo "::error::$STATEMENTS_BRANCH holds no $bundle, so nothing is committed." >&2; exit 1; }
             done
             git update-index --add --cacheinfo "100644,$(git hash-object -w -- "$RUNNER_TEMP/index.json"),$name/index.json"
+            if [ "$name" = desktop ]; then
+              # why: desktop/latest.json is the one statement the updater reads, so it is the one the index
+              # ranks first, never this run's when a late run of an older commit signs below a newer one.
+              # Readers must see the statement and matching bundle from the same branch revision.
+              git show ":$(jq -r '.[0].statement' "$RUNNER_TEMP/index.json")" >"$RUNNER_TEMP/latest.statement.json"
+              git show ":$(jq -r '.[0].bundle' "$RUNNER_TEMP/index.json")" >"$RUNNER_TEMP/latest.sigstore.json"
+              jq -cn --rawfile statement "$RUNNER_TEMP/latest.statement.json" --rawfile bundle "$RUNNER_TEMP/latest.sigstore.json" \
+                '{statement: $statement, bundle: $bundle}' >"$RUNNER_TEMP/desktop-latest.json"
+              git update-index --add --cacheinfo "100644,$(git hash-object -w -- "$RUNNER_TEMP/desktop-latest.json"),desktop/latest.json"
+            fi
           done
           commit=$(git commit-tree "$(git write-tree)" "${parents[@]}" \
             -m "Sign ${names[*]} at sequence $SEQUENCE" \
