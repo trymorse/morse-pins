@@ -139,7 +139,8 @@ jobs:
           yq -e '.jobs.sign.steps[] | select(.id == "statements") | .run' .github/workflows/sign.yml >"$step"
           vendor_files=$(yq -e '.jobs.sign.env.VENDOR_FILES' .github/workflows/sign.yml)
           vendor_v5_files=$(yq -e '.jobs.sign.env.VENDOR_V5_FILES' .github/workflows/sign.yml)
-          every_vendor_file=$(printf '%s\n' $vendor_files $vendor_v5_files | sort -u)
+          vendor_v6_files=$(yq -e '.jobs.sign.env.VENDOR_V6_FILES' .github/workflows/sign.yml)
+          every_vendor_file=$(printf '%s\n' $vendor_files $vendor_v5_files $vendor_v6_files | sort -u)
           pins=$PWD/enclave_pins.json
           failed=0
           # echo * orders by locale; this one puts vendor-v5 before vendor on every runner.
@@ -155,9 +156,10 @@ jobs:
           printf '{\n\t"version": 1,\n\t"identity": "phala"\n}\n' >"$vendors/phala_pins.json"
           printf '{"version":1,"hosts":["h"]}\n' >"$vendors/tinfoil_pins.json"
           # Phala's v5 file is the root's plus the key service root, as the pins project publishes it.
-          mkdir "$vendors/v5"
+          mkdir "$vendors/v5" "$vendors/v6"
           printf '{"version": 1,\n "kms_k256_pubkey": "02a335aea3df11d46ae0a373d3f26fbd1d208572ecc87e630e618dac693b7af721",\n "identity": "phala"}\n' >"$vendors/v5/phala_pins.json"
-          assets="dev.statement.json prod.statement.json vendor-v5.statement.json vendor.statement.json"
+          printf '{"version": 1,\n "images": [{"name": "dstack-0.5.5"}]}\n' >"$vendors/v6/phala_server_images.json"
+          assets="dev.statement.json prod.statement.json vendor-v5.statement.json vendor-v6.statement.json vendor.statement.json"
 
           # Commits everything in the repository $1, made if need be.
           commit() {
@@ -178,7 +180,7 @@ jobs:
           }
           # Runs the step in $1/repo with sequence $2 and time $3, signing commit $4 or the repository's HEAD.
           statements() {
-            (cd "$1/repo" && RUNNER_TEMP=$1 VENDOR_FILES=$vendor_files VENDOR_V5_FILES=$vendor_v5_files SEQUENCE=$2 COMMIT=${4:-$(git rev-parse HEAD)} TIME=$3 bash --noprofile --norc -eo pipefail "$step")
+            (cd "$1/repo" && RUNNER_TEMP=$1 VENDOR_FILES=$vendor_files VENDOR_V5_FILES=$vendor_v5_files VENDOR_V6_FILES=$vendor_v6_files SEQUENCE=$2 COMMIT=${4:-$(git rev-parse HEAD)} TIME=$3 bash --noprofile --norc -eo pipefail "$step")
           }
 
           hex() { printf "$1%.0s" {1..96}; }
@@ -207,22 +209,25 @@ jobs:
             # own path.
             printf '{"files":{"v4/near_pins.json":"e33d060b9109ff309755b7c6fd244147f9dca651e79aab33607a797423397dc3","v4/phala_model_pins.json":"b82ceaa08f0721d27f1c8c4b4ca6570b0396e16f3c1f6b2f23bd309408891df0","v4/tinfoil_pins.json":"6cfdbf49b2d582eb5fb1f6ddda3f6e1099f2cd45bfd7cf54917d7608ca7036cb","v5/phala_pins.json":"8d0d3430354c8af020784abe60d8e06de3f701d799e576957e3a7e86a1d52ebb"},"pins_commit":"%s","sequence":%s,"time":"%s","type":"morse-vendor-pins-v5"}' \
               "$commit" "$sequence" "$time" >"$dir/vendor-v5.want"
+            printf '{"files":{"v4/near_pins.json":"e33d060b9109ff309755b7c6fd244147f9dca651e79aab33607a797423397dc3","v4/phala_model_pins.json":"b82ceaa08f0721d27f1c8c4b4ca6570b0396e16f3c1f6b2f23bd309408891df0","v4/tinfoil_pins.json":"6cfdbf49b2d582eb5fb1f6ddda3f6e1099f2cd45bfd7cf54917d7608ca7036cb","v5/phala_pins.json":"8d0d3430354c8af020784abe60d8e06de3f701d799e576957e3a7e86a1d52ebb","v6/phala_server_images.json":"a6dbcff53acd634a607a43737ea443fe3506a1ea003a3b0b028d9c21497a4060"},"pins_commit":"%s","sequence":%s,"time":"%s","type":"morse-vendor-pins-v6"}' \
+              "$commit" "$sequence" "$time" >"$dir/vendor-v6.want"
             if [ "$(cd "$dir/signed" && echo *)" != "$assets" ]; then
               echo "FAIL: the files written with sequence $sequence are $(cd "$dir/signed" && echo *), not $assets"; failed=1
             fi
-            for name in dev prod vendor vendor-v5; do
+            for name in dev prod vendor vendor-v5 vendor-v6; do
               if ! cmp "$dir/$name.want" "$dir/signed/$name.statement.json"; then
                 echo "FAIL: the $name statement with sequence $sequence is not these bytes:"; cat "$dir/$name.want"; echo; failed=1
               fi
             done
           done
 
-          # Each vendor statement hashes its four files at the signed commit, keyed by their path in
+          # Each vendor statement hashes its files at the signed commit, keyed by their path in
           # the private pins repository.
           dir=$(pins_dir . "$pins" "$PWD")
           read -ra vendor <<<"$vendor_files"
           keys=$(printf 'v4/%s\n' "${vendor[@]}" | paste -sd' ')
           v5_keys="v4/near_pins.json v4/phala_model_pins.json v4/tinfoil_pins.json v5/phala_pins.json"
+          v6_keys="v4/near_pins.json v4/phala_model_pins.json v4/tinfoil_pins.json v5/phala_pins.json v6/phala_server_images.json"
           if ! statements "$dir" 101 2026-11-03T04:17:00Z; then
             echo "FAIL: the real pins are refused"; failed=1
           elif [ "$(cd "$dir/signed" && echo *)" != "$assets" ]; then
@@ -231,6 +236,8 @@ jobs:
             echo "FAIL: the real vendor statement hashes $(jq -r '.files | keys | join(" ")' "$dir/signed/vendor.statement.json"), not $keys"; failed=1
           elif [ "$(jq -r '.files | keys | join(" ")' "$dir/signed/vendor-v5.statement.json")" != "$v5_keys" ]; then
             echo "FAIL: the real v5 vendor statement hashes $(jq -r '.files | keys | join(" ")' "$dir/signed/vendor-v5.statement.json"), not $v5_keys"; failed=1
+          elif [ "$(jq -r '.files | keys | join(" ")' "$dir/signed/vendor-v6.statement.json")" != "$v6_keys" ]; then
+            echo "FAIL: the real v6 vendor statement hashes $(jq -r '.files | keys | join(" ")' "$dir/signed/vendor-v6.statement.json"), not $v6_keys"; failed=1
           else
             for file in $vendor_files; do
               want=$(git -C "$dir/repo" show "HEAD:$file" | jq -jcS . | sha256sum | cut -c1-64)
@@ -241,6 +248,10 @@ jobs:
             want=$(git -C "$dir/repo" show HEAD:v5/phala_pins.json | jq -jcS . | sha256sum | cut -c1-64)
             if [ "$(jq -r '.files["v5/phala_pins.json"]' "$dir/signed/vendor-v5.statement.json")" != "$want" ]; then
               echo "FAIL: the v5 vendor statement does not hash v5/phala_pins.json at the signed commit as $want"; failed=1
+            fi
+            want=$(git -C "$dir/repo" show HEAD:v6/phala_server_images.json | jq -jcS . | sha256sum | cut -c1-64)
+            if [ "$(jq -r '.files["v6/phala_server_images.json"]' "$dir/signed/vendor-v6.statement.json")" != "$want" ]; then
+              echo "FAIL: the v6 vendor statement does not hash v6/phala_server_images.json at the signed commit as $want"; failed=1
             fi
           fi
           dir=$(pins_dir . "$pins" "$PWD")
@@ -275,7 +286,7 @@ jobs:
             for environment in $environments; do
               setup+=" && $(routes_for "$environment")"
             done
-            want="dev.statement.json prod.statement.json $(printf 'routes-%s.statement.json ' $environments)vendor-v5.statement.json vendor.statement.json"
+            want="dev.statement.json prod.statement.json $(printf 'routes-%s.statement.json ' $environments)vendor-v5.statement.json vendor-v6.statement.json vendor.statement.json"
             dir=$(pins_with "$setup")
             commit=$(git -C "$dir/repo" rev-parse HEAD)
             if ! statements "$dir" 101 2026-11-03T04:17:00Z; then
@@ -351,7 +362,7 @@ jobs:
             for environment in $environments; do
               setup+=" && $(pods_for "$environment")"
             done
-            want="dev.statement.json $(printf 'pods-%s.statement.json ' $environments)prod.statement.json vendor-v5.statement.json vendor.statement.json"
+            want="dev.statement.json $(printf 'pods-%s.statement.json ' $environments)prod.statement.json vendor-v5.statement.json vendor-v6.statement.json vendor.statement.json"
             dir=$(pins_with "$setup")
             commit=$(git -C "$dir/repo" rev-parse HEAD)
             if ! statements "$dir" 101 2026-11-03T04:17:00Z; then
@@ -371,7 +382,7 @@ jobs:
           done
           # A routes file and a pod list for one environment each get a statement of their own.
           dir=$(pins_with "$(routes_for prod) && $(pods_for prod)")
-          want="dev.statement.json pods-prod.statement.json prod.statement.json routes-prod.statement.json vendor-v5.statement.json vendor.statement.json"
+          want="dev.statement.json pods-prod.statement.json prod.statement.json routes-prod.statement.json vendor-v5.statement.json vendor-v6.statement.json vendor.statement.json"
           if ! statements "$dir" 101 2026-11-03T04:17:00Z; then
             echo "FAIL: routes and pods for prod are refused"; failed=1
           elif [ "$(cd "$dir/signed" && echo *)" != "$want" ]; then
@@ -455,6 +466,11 @@ jobs:
           refuses_change "the v5 file is a symlink" 'rm v5/phala_pins.json && ln -s ../phala_pins.json v5/phala_pins.json' "v5/phala_pins.json is not a regular file"
           refuses_change "the v5 folder is a symlink" 'mv v5 elsewhere && ln -s elsewhere v5' "v5/phala_pins.json is not the regular file at"
           refuses_change "the v5 file lists a key twice" 'printf "{\"a\":1,\"a\":2}" >v5/phala_pins.json' "v5/phala_pins.json lists the key 'a' twice"
+          refuses_change "the v6 file differs from the signed commit's" 'printf "{}" >v6/phala_server_images.json' "v6/phala_server_images.json is not the regular file at" uncommitted
+          refuses_change "the v6 file is missing" 'rm v6/phala_server_images.json' "v6/phala_server_images.json is not a regular file"
+          refuses_change "the v6 file is a symlink" 'rm v6/phala_server_images.json && ln -s ../phala_pins.json v6/phala_server_images.json' "v6/phala_server_images.json is not a regular file"
+          refuses_change "the v6 folder is a symlink" 'mv v6 elsewhere && ln -s elsewhere v6' "v6/phala_server_images.json is not the regular file at"
+          refuses_change "the v6 file lists a key twice" 'printf "{\"a\":1,\"a\":2}" >v6/phala_server_images.json' "v6/phala_server_images.json lists the key 'a' twice"
           refuses_change "a vendor file is a symlink" 'rm near_pins.json && ln -s phala_pins.json near_pins.json' "near_pins.json is not a regular file"
           refuses_change "a vendor file is empty" ': >phala_pins.json' "is not one JSON document: Expecting value"
           refuses_change "a vendor file is not JSON" 'echo "{" >phala_pins.json' "is not one JSON document: Expecting property name"
@@ -547,7 +563,7 @@ jobs:
             '(.[] | select(.environment == "dev") | .revoked) = true' \
             '(.[] | select(.environment == "dev") | .revoked) = true | . + [.[] | select(.environment == "dev") | .environment = "prod" | .revoked = false]'
           dir=$(mktemp -d)
-          if ! (RUNNER_TEMP=$dir VENDOR_FILES=$vendor_files VENDOR_V5_FILES=$vendor_v5_files SEQUENCE=101 COMMIT=$(git rev-parse HEAD) TIME=2026-11-03T04:17:00Z bash --noprofile --norc -eo pipefail "$step" >/dev/null); then
+          if ! (RUNNER_TEMP=$dir VENDOR_FILES=$vendor_files VENDOR_V5_FILES=$vendor_v5_files VENDOR_V6_FILES=$vendor_v6_files SEQUENCE=101 COMMIT=$(git rev-parse HEAD) TIME=2026-11-03T04:17:00Z bash --noprofile --norc -eo pipefail "$step" >/dev/null); then
             echo "FAIL: refused the history of this repository's enclave_pins.json"; failed=1
           fi
           exit $failed
@@ -596,6 +612,7 @@ jobs:
           fresh_pods=$(yq -e '.jobs.sign.steps[] | select(.id == "newest") | .env.FRESH_PODS' .github/workflows/sign.yml)
           vendor_files=$(yq -e '.jobs.sign.env.VENDOR_FILES' .github/workflows/sign.yml)
           vendor_v5_files=$(yq -e '.jobs.sign.env.VENDOR_V5_FILES' .github/workflows/sign.yml)
+          vendor_v6_files=$(yq -e '.jobs.sign.env.VENDOR_V6_FILES' .github/workflows/sign.yml)
           branch=$(yq -e '.jobs.sign.env.STATEMENTS_BRANCH' .github/workflows/sign.yml)
           export GIT_AUTHOR_NAME=check GIT_AUTHOR_EMAIL=check@example.com GIT_COMMITTER_NAME=check GIT_COMMITTER_EMAIL=check@example.com
           work=$RUNNER_TEMP/newest
@@ -606,13 +623,13 @@ jobs:
           # The step runs in ours/repo, a checkout of the real pins whose origin is a bare repository
           # that holds the statements branch each case writes. It drops from ours/signed the statements
           # it finds current, so each case starts from the run's statements, kept in statements/.
-          cp --parents enclave_pins.json $(printf '%s\n' $vendor_files $vendor_v5_files | sort -u) "$ours/repo/"
+          cp --parents enclave_pins.json $(printf '%s\n' $vendor_files $vendor_v5_files $vendor_v6_files | sort -u) "$ours/repo/"
           git -c init.defaultBranch=main init -q "$ours/repo"
           git -C "$ours/repo" add -A
           git -C "$ours/repo" commit -qm pins
           git init -q --bare "$work/origin.git"
           git -C "$ours/repo" remote add origin "$work/origin.git"
-          (cd "$ours/repo" && RUNNER_TEMP=$ours VENDOR_FILES=$vendor_files VENDOR_V5_FILES=$vendor_v5_files SEQUENCE=300 COMMIT="$(git rev-parse HEAD)" TIME=2026-11-04T05:43:00Z bash --noprofile --norc -eo pipefail "$statements")
+          (cd "$ours/repo" && RUNNER_TEMP=$ours VENDOR_FILES=$vendor_files VENDOR_V5_FILES=$vendor_v5_files VENDOR_V6_FILES=$vendor_v6_files SEQUENCE=300 COMMIT="$(git rev-parse HEAD)" TIME=2026-11-04T05:43:00Z bash --noprofile --norc -eo pipefail "$statements")
           mv "$ours/signed" "$work/statements"
 
           cat >"$ours/cosign" <<'COSIGN'
@@ -696,10 +713,11 @@ jobs:
             fi
           }
           same='.sequence = 201 | .time = "2026-11-04T04:43:00Z" | .pins_commit = ("a" * 40)'
-          # Puts both vendor statements, the v1 one changed by filter $1 and both signed with certificate $2.
+          # Puts all three vendor statements, the v1 one changed by filter $1 and all signed with certificate $2.
           vendor_statements() {
             put vendor "${1:-$same}" "${2:-hour}" | index vendor
             put vendor-v5 "$same" "${2:-hour}" | index vendor-v5
+            put vendor-v6 "$same" "${2:-hour}" | index vendor-v6
           }
           # Publishes one statement of each name, each changed by its filter or signed by its certificate.
           branch_of() {
@@ -709,7 +727,7 @@ jobs:
             publish
           }
 
-          signs "the branch does not exist" "dev prod vendor-v5 vendor"
+          signs "the branch does not exist" "dev prod vendor-v5 vendor-v6 vendor"
           branch_of
           skips "the newest statements sign the same images and vendor files an hour ago at another sequence, time and commit"
           branch_of "" "" "" young young young
@@ -718,6 +736,7 @@ jobs:
           put dev "$same" hour | index dev
           put vendor "$same | .sequence = 202" hour '[{}]' 202 | index vendor
           put vendor-v5 "$same | .sequence = 202" hour '[{}]' 202 | index vendor-v5
+          put vendor-v6 "$same" hour | index vendor-v6
           publish
           skips "the newest prod statement is the same and an older one differs"
           { put prod "$same | .images[0].revoked |= not" hour '[{}]' 202; put prod "$same" hour '[{}]' 201; } | index prod
@@ -742,7 +761,7 @@ jobs:
           branch_of "" "" "" hour second hour
           signs "the newest prod statement was signed by a second attempt" "prod vendor-v5 vendor"
           branch_of "" "" "" hour hour second
-          signs "the newest vendor statement was signed by a second attempt" "prod vendor-v5 vendor"
+          signs "the newest vendor statements were signed by a second attempt" "prod vendor-v5 vendor-v6 vendor"
           for cert in day stale future; do
             branch_of "" "" "" "$cert" "$cert" "$cert"
             signs "the newest statements' certificates are $cert"
@@ -775,23 +794,41 @@ jobs:
           put dev "$same" hour | index dev
           put prod "$same" hour | index prod
           put vendor "$same" hour | index vendor
+          put vendor-v6 "$same" hour | index vendor-v6
           publish
           signs "the branch has no vendor-v5 index" "prod vendor-v5 vendor"
           put dev "$same" hour | index dev
           put prod "$same" hour | index prod
           put vendor "$same" hour | index vendor
           put vendor-v5 "$same | .files[\"v5/phala_pins.json\"] = (\"f\" * 64)" hour | index vendor-v5
+          put vendor-v6 "$same" hour | index vendor-v6
           publish
           signs "the v5 file's hash differs" "prod vendor-v5 vendor"
+          # What the branch holds before the first run that signs v6.
+          put dev "$same" hour | index dev
+          put prod "$same" hour | index prod
+          put vendor "$same" hour | index vendor
+          put vendor-v5 "$same" hour | index vendor-v5
+          publish
+          signs "the branch has no vendor-v6 index" "vendor-v6"
+          put dev "$same" hour | index dev
+          put prod "$same" hour | index prod
+          put vendor "$same" hour | index vendor
+          put vendor-v5 "$same" hour | index vendor-v5
+          put vendor-v6 "$same | .files[\"v6/phala_server_images.json\"] = (\"f\" * 64)" hour | index vendor-v6
+          publish
+          signs "the v6 file's hash differs" "vendor-v6"
 
-          # Coupled group (prod, vendor-v5, vendor) must share sequence and pins_commit; dev stays independent.
+          # Coupled group (prod, vendor-v5, vendor) must share sequence and pins_commit; dev and vendor-v6 stay independent.
           other_commit='.sequence = 201 | .time = "2026-11-04T04:43:00Z" | .pins_commit = ("b" * 40)'
           next_seq='.sequence = 202 | .time = "2026-11-04T04:43:00Z" | .pins_commit = ("b" * 40)'
           put dev "$next_seq" hour '[{}]' 202 | index dev
           put prod "$same" hour | index prod
-          vendor_statements
+          put vendor "$same" hour | index vendor
+          put vendor-v5 "$same" hour | index vendor-v5
+          put vendor-v6 "$next_seq" hour '[{}]' 202 | index vendor-v6
           publish
-          skips "dev is at another sequence and commit while prod, vendor-v5 and vendor match"
+          skips "dev and vendor-v6 are at another sequence and commit while prod, vendor-v5 and vendor match"
           put dev "$same" hour | index dev
           put prod "$next_seq" hour '[{}]' 202 | index prod
           vendor_statements
@@ -801,6 +838,7 @@ jobs:
           put prod "$same" hour | index prod
           put vendor "$same" hour | index vendor
           put vendor-v5 "$next_seq" hour '[{}]' 202 | index vendor-v5
+          put vendor-v6 "$same" hour | index vendor-v6
           publish
           signs "vendor-v5 is at a newer sequence and commit than prod and vendor" "prod vendor-v5 vendor"
           put dev "$same" hour | index dev
@@ -817,6 +855,7 @@ jobs:
           put prod "$same" hour | index prod
           put vendor "$next_seq" hour '[{}]' 202 | index vendor
           put vendor-v5 "$same" hour | index vendor-v5
+          put vendor-v6 "$same" hour | index vendor-v6
           publish
           signs "vendor is at another sequence and commit than prod and vendor-v5" "prod vendor-v5 vendor"
           put dev "$same" hour | index dev
@@ -865,7 +904,7 @@ jobs:
           git -C "$ours/repo" commit -qm pods
           head=$(git -C "$ours/repo" rev-parse HEAD)
           rm -r "$work/statements" "$ours/signed"
-          (cd "$ours/repo" && RUNNER_TEMP=$ours VENDOR_FILES=$vendor_files VENDOR_V5_FILES=$vendor_v5_files SEQUENCE=301 COMMIT="$head" TIME=2026-11-04T06:43:00Z bash --noprofile --norc -eo pipefail "$statements")
+          (cd "$ours/repo" && RUNNER_TEMP=$ours VENDOR_FILES=$vendor_files VENDOR_V5_FILES=$vendor_v5_files VENDOR_V6_FILES=$vendor_v6_files SEQUENCE=301 COMMIT="$head" TIME=2026-11-04T06:43:00Z bash --noprofile --norc -eo pipefail "$statements")
           mv "$ours/signed" "$work/statements"
           at_head=".sequence = 301 | .time = \"2026-11-04T06:43:00Z\" | .pins_commit = \"$head\""
           # Publishes the statements of every other name as the newest, and pods-prod's changed by $1
@@ -1305,7 +1344,7 @@ jobs:
           }
 
           sequence=241
-          signed dev prod vendor vendor-v5
+          signed dev prod vendor vendor-v5 vendor-v6
           if ! run 241 2026-11-09T20:43:00Z; then
             echo "FAIL: the first run did not create the branch:"; cat "$work/log"; failed=1
           fi
@@ -1313,8 +1352,8 @@ jobs:
           if [ -z "$first" ] || [ -n "$(git --git-dir="$work/origin.git" rev-parse -q --verify "$first^" || true)" ]; then
             echo "FAIL: the first run did not make a root commit"; failed=1
           fi
-          # vendor-v5/ has its own index, and vendor/'s lists only vendor/'s.
-          for name in dev prod vendor vendor-v5; do
+          # vendor-v5/ and vendor-v6/ each have their own index, and vendor/'s lists only vendor/'s.
+          for name in dev prod vendor vendor-v5 vendor-v6; do
             for suffix in statement.json sigstore.json; do
               if ! cmp -s <(show "$name/241-20261109T204300Z.$suffix") "$out/signed/$name.$suffix"; then
                 echo "FAIL: $name/241-20261109T204300Z.$suffix is not the signed file"; failed=1
@@ -1322,8 +1361,8 @@ jobs:
             done
             lists "$name" 241-20261109T204300Z
           done
-          if [ "$(git --git-dir="$work/origin.git" ls-tree -r --name-only "refs/heads/$branch" | wc -l)" != 12 ]; then
-            echo "FAIL: the first commit holds other files than four statements, bundles and indexes"; failed=1
+          if [ "$(git --git-dir="$work/origin.git" ls-tree -r --name-only "refs/heads/$branch" | wc -l)" != 15 ]; then
+            echo "FAIL: the first commit holds other files than five statements, bundles and indexes"; failed=1
           fi
           if [ "$(git --git-dir="$work/origin.git" log -1 --format='%an <%ae>' "refs/heads/$branch")" != "$author <$email>" ]; then
             echo "FAIL: the commit is not by $author"; failed=1
@@ -1338,23 +1377,27 @@ jobs:
           if [ "$(git --git-dir="$work/origin.git" rev-parse "$(tip)^")" != "$first" ]; then
             echo "FAIL: the second commit is not on top of the first"; failed=1
           fi
-          # A late first attempt of an older commit ranks below, and a newer time within one sequence
-          # ranks first.
+          # A late first attempt of an older commit ranks below, and within one sequence index.json
+          # keeps only the newest stamp so re-signing at an unchanged commit never lists a sequence twice.
           sequence=245
           signed prod
           run 245 2026-11-09T22:43:00Z || { echo "FAIL: a run with a lower sequence failed:"; cat "$work/log"; failed=1; }
           sequence=250
           signed prod
           run 250 2026-11-09T21:59:59Z || { echo "FAIL: a run with the same sequence failed:"; cat "$work/log"; failed=1; }
-          lists prod 250-20261109T215959Z 250-20261109T214300Z 245-20261109T224300Z 241-20261109T204300Z
+          lists prod 250-20261109T215959Z 245-20261109T224300Z 241-20261109T204300Z
+          sequence=250
+          signed prod
+          run 250 2026-11-09T21:30:00Z || { echo "FAIL: a run with an earlier time at the same sequence failed:"; cat "$work/log"; failed=1; }
+          lists prod 250-20261109T215959Z 245-20261109T224300Z 241-20261109T204300Z
           lists dev 250-20261109T214300Z 241-20261109T204300Z
           for sequence in 9 10 260 99 1000 251 252 253; do
             signed prod
             run "$sequence" 2026-11-10T00:00:00Z || { echo "FAIL: the run at sequence $sequence failed:"; cat "$work/log"; failed=1; }
           done
           lists prod 1000-20261110T000000Z 260-20261110T000000Z 253-20261110T000000Z 252-20261110T000000Z 251-20261110T000000Z \
-            250-20261109T215959Z 250-20261109T214300Z 245-20261109T224300Z 241-20261109T204300Z 99-20261110T000000Z
-          if [ "$(git --git-dir="$work/origin.git" ls-tree --name-only "refs/heads/$branch" prod/ | grep -c '\.statement\.json$')" != 12 ]; then
+            250-20261109T215959Z 245-20261109T224300Z 241-20261109T204300Z 99-20261110T000000Z 10-20261110T000000Z
+          if [ "$(git --git-dir="$work/origin.git" ls-tree --name-only "refs/heads/$branch" prod/ | grep -c '\.statement\.json$')" != 13 ]; then
             echo "FAIL: the branch does not keep every prod statement"; failed=1
           fi
           lists dev 250-20261109T214300Z 241-20261109T204300Z
@@ -1409,7 +1452,7 @@ jobs:
           run 1000 2026-11-10T01:50:00Z || { echo "FAIL: a desktop run signing sequence 1000 again failed:"; cat "$work/log"; failed=1; }
           again=$(jq -cn --rawfile statement "$out/signed/desktop.statement.json" --rawfile bundle "$out/signed/desktop.sigstore.json" \
             '{statement: $statement, bundle: $bundle}')
-          lists desktop 1000-20261110T015000Z 1000-20261110T005000Z 999-20261110T005500Z
+          lists desktop 1000-20261110T015000Z 999-20261110T005500Z
           if [ "$(latest)" != "$again" ]; then
             echo "FAIL: signing sequence 1000 again left desktop/latest.json at $(latest)"; failed=1
           fi

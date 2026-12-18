@@ -1,6 +1,6 @@
 name: sign
 
-# Signs one statement per environment listing its enclave images, two statements hashing the
+# Signs one statement per environment listing its enclave images, three statements hashing the
 # vendor pins, one for each format, one statement per environment that holds a routes file, hashing
 # it, one per environment that holds a pod list, hashing it, and the desktop release catalog, with Sigstore keyless signing logged
 # to Rekor v2, and commits each statement and its bundle to the statements/images branch. An enclave
@@ -89,6 +89,8 @@ jobs:
       # Phala's v5 file in place of the root's, which installed apps and enclaves already running
       # read as v4.
       VENDOR_V5_FILES: near_pins.json phala_model_pins.json v5/phala_pins.json tinfoil_pins.json
+      # The v5 files plus Phala's model-server system image list.
+      VENDOR_V6_FILES: near_pins.json phala_model_pins.json v5/phala_pins.json tinfoil_pins.json v6/phala_server_images.json
       # Sigstore's signing_config_rekor_v2.v0.2.json with its Rekor v1 log removed, so every entry
       # goes to the Rekor v2 shard. It sits under .github/workflows/, which only a push with the
       # workflows permission can change, as for this file.
@@ -183,14 +185,14 @@ jobs:
             echo "time=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
           } >>"$GITHUB_OUTPUT"
       # Writes each environment's statement: every image enclave_pins.json lists for it, sorted by
-      # pcr0, as RFC 8785 (JCS) bytes with no trailing newline. Then the two vendor statements,
-      # morse-vendor-pins-v1 over VENDOR_FILES and morse-vendor-pins-v5 over VENDOR_V5_FILES: the
-      # sha256 of the JCS bytes of each file, the hash morse-core's use-pins.sh records in
-      # pins_source.json. A vendor statement names each file by its path in the private pins
-      # repository, the key its readers expect: a file this repository holds at its root is
-      # v4/<name> there, and one under v5/ has the same path in both. The v5 statement has a name of
-      # its own, so a directory and an index of its own: installed apps refuse a whole index that
-      # lists two entries at one sequence.
+      # pcr0, as RFC 8785 (JCS) bytes with no trailing newline. Then the three vendor statements,
+      # morse-vendor-pins-v1 over VENDOR_FILES, morse-vendor-pins-v5 over VENDOR_V5_FILES and
+      # morse-vendor-pins-v6 over VENDOR_V6_FILES: the sha256 of the JCS bytes of each file, the
+      # hash morse-core's use-pins.sh records in pins_source.json. A vendor statement names each
+      # file by its path in the private pins repository, the key its readers expect: a file this
+      # repository holds at its root is v4/<name> there, and one under v5/ or v6/ has the same path
+      # in both. Each format has a name of its own, so a directory and an index of its own:
+      # installed apps refuse a whole index that lists two entries at one sequence.
       #
       # Each file signed must be the regular file at the signed commit, so anyone can read what was
       # signed there. And a revocation cannot be undone: the step refuses when the file lists,
@@ -238,7 +240,8 @@ jobs:
           [[ $TIME =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$ ]] || { echo "bad time: $TIME" >&2; exit 1; }
           read -ra files <<<"$VENDOR_FILES"
           read -ra v5_files <<<"$VENDOR_V5_FILES"
-          for file in enclave_pins.json "${files[@]}" "${v5_files[@]}"; do
+          read -ra v6_files <<<"$VENDOR_V6_FILES"
+          for file in enclave_pins.json "${files[@]}" "${v5_files[@]}" "${v6_files[@]}"; do
             [ -f "$file" ] && [ ! -L "$file" ] || { echo "$file is not a regular file" >&2; exit 1; }
             [ "$(git ls-tree --format='%(objectmode) %(objectname)' "$COMMIT" -- "$file")" = "100644 $(git hash-object -- "$file")" ] ||
               { echo "$file is not the regular file at $COMMIT" >&2; exit 1; }
@@ -320,20 +323,21 @@ jobs:
             jq -jcS . "$1" >"$RUNNER_TEMP/jcs"
           }
           : >"$RUNNER_TEMP/hashes"
-          for file in $(printf '%s\n' "${files[@]}" "${v5_files[@]}" | sort -u); do
+          for file in $(printf '%s\n' "${files[@]}" "${v5_files[@]}" "${v6_files[@]}" | sort -u); do
             jcs "$file"
             hash=$(sha256sum "$RUNNER_TEMP/jcs" | cut -c1-64)
             printf '%s\t%s\n' "$file" "$hash" >>"$RUNNER_TEMP/hashes"
           done
-          for name in vendor vendor-v5; do
+          for name in vendor vendor-v5 vendor-v6; do
             case $name in
               vendor) type=morse-vendor-pins-v1 list=${files[*]} ;;
               vendor-v5) type=morse-vendor-pins-v5 list=${v5_files[*]} ;;
+              vendor-v6) type=morse-vendor-pins-v6 list=${v6_files[*]} ;;
             esac
             jq -jcSRn --arg type "$type" --arg list "$list" --argjson sequence "$SEQUENCE" --arg commit "$COMMIT" --arg time "$TIME" '
               ([inputs | split("\t") | {key: .[0], value: .[1]}] | from_entries) as $hashes
               | {type: $type, sequence: $sequence, pins_commit: $commit, time: $time,
-                 files: ($list | split(" ") | map({key: (if startswith("v5/") then . else "v4/\(.)" end), value: $hashes[.]}) | from_entries)}' "$RUNNER_TEMP/hashes" >"$RUNNER_TEMP/signed/$name.statement.json"
+                 files: ($list | split(" ") | map({key: (if startswith("v5/") or startswith("v6/") then . else "v4/\(.)" end), value: $hashes[.]}) | from_entries)}' "$RUNNER_TEMP/hashes" >"$RUNNER_TEMP/signed/$name.statement.json"
           done
           routes_max=4194304
           [ ! -L routes ] || { echo "routes is a symlink" >&2; exit 1; }
@@ -894,9 +898,9 @@ jobs:
       # Commits each statement and its bundle as <name>/<sequence>-<time>.statement.json and
       # .sigstore.json, and <name>/index.json, to the statements branch, on top of what it holds.
       # desktop/latest.json also carries the statement and bundle that desktop/index.json ranks first. The
-      # index names the 10 statements of the name with the highest sequence, highest first, and the
-      # newest first within one sequence, which is the order the door's host offers them in. A push
-      # by GITHUB_TOKEN starts no workflow, so this commit cannot start another run.
+      # index names the newest statement of each of the 10 highest sequences of the name, highest first,
+      # keeping at most one entry per sequence so re-signing at an unchanged commit never makes apps
+      # refuse the index. A push by GITHUB_TOKEN starts no workflow, so this commit cannot start another run.
       - id: commit
         if: steps.newest.outputs.current != 'true' && steps.sign.outputs.empty != 'true'
         env:
@@ -930,7 +934,7 @@ jobs:
           names=()
           for statement in "$RUNNER_TEMP"/signed/*.statement.json; do
             name=$(basename "$statement" .statement.json)
-            [[ $name =~ ^(dev|prod|vendor|vendor-v5|routes-dev|routes-prod|pods-dev|pods-prod|desktop)$ ]] || { echo "::error::unknown statement $name" >&2; exit 1; }
+            [[ $name =~ ^(dev|prod|vendor|vendor-v5|vendor-v6|routes-dev|routes-prod|pods-dev|pods-prod|desktop)$ ]] || { echo "::error::unknown statement $name" >&2; exit 1; }
             names+=("$name")
             for suffix in statement.json sigstore.json; do
               path=$name/$SEQUENCE-$stamp.$suffix
@@ -943,7 +947,7 @@ jobs:
                    time: (.stamp | "\(.[0:4])-\(.[4:6])-\(.[6:8])T\(.[9:11]):\(.[11:13]):\(.[13:15])Z"),
                    statement: "\($name)/\(.sequence)-\(.stamp).statement.json",
                    bundle: "\($name)/\(.sequence)-\(.stamp).sigstore.json"}]
-              | sort_by(.sequence, .time) | reverse | .[:10]' >"$RUNNER_TEMP/index.json"
+              | group_by(.sequence) | map(max_by(.time)) | sort_by(.sequence) | reverse | .[:10]' >"$RUNNER_TEMP/index.json"
             for bundle in $(jq -r '.[].bundle' "$RUNNER_TEMP/index.json"); do
               [ -n "$(git ls-files -- "$bundle")" ] || { echo "::error::$STATEMENTS_BRANCH holds no $bundle, so nothing is committed." >&2; exit 1; }
             done
