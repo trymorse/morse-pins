@@ -1717,5 +1717,14 @@
     "pcr2": "5c8119eb4b889dc97f1dc09b081c3ffcf1d8cd72301636347479a839c8b8547e41d4a342774ff9e7b801dcf2e5856a9e",
     "built_at": "2026-12-18T06:01:51Z",
     "revoked": false
+  },
+  {
+    "tag": "v2026.12.43",
+    "environment": "prod",
+    "pcr0": "30e28fd27747e63cb266622b6ad143a601f70f5aa9f124f51bc647023071230ea0617c8e4068c382a58e918a533a6453",
+    "pcr1": "3b4a7e1b5f13c5a1000b3ed32ef8995ee13e9876329f9bc72650b918329ef9cf4e2e4d1e1e37375dab0ba56ba0974d03",
+    "pcr2": "acf1a6c2d918f40b8fb6bc6de1c73ca1bb8f19a58f7cd07b5f49f86696acb6841bbe3fc838ecc21d0becaebb45d092c2",
+    "built_at": "2026-12-18T06:05:53Z",
+    "revoked": false
   }
 ]
