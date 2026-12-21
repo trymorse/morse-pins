@@ -1,5 +1,11 @@
 [
   {
+    "sequence": 1430,
+    "time": "2026-12-21T04:34:05Z",
+    "statement": "vendor-v6/1430-20261221T043405Z.statement.json",
+    "bundle": "vendor-v6/1430-20261221T043405Z.sigstore.json"
+  },
+  {
     "sequence": 1425,
     "time": "2026-12-20T21:17:05Z",
     "statement": "vendor-v6/1425-20261220T211705Z.statement.json",
