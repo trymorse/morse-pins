@@ -285,6 +285,10 @@
       {
         "name": "dstack-nvidia-0.5.12-f0f303d1-32e60a84",
         "compose_hash": "32e60a8437f1b78d3e1624020dabe28282308e6bdcdc2b4f60da681357db10fc"
+      },
+      {
+        "name": "dstack-nvidia-0.5.15-13c4fa81",
+        "compose_hash": "13c4fa81a54fa5744f004aa82ee8ce299deb45f0fdc25dac138db2f741930905"
       }
     ],
     "images": [
