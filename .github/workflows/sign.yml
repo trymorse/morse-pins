@@ -410,8 +410,9 @@ jobs:
 
           file = 'desktop-releases.json'
           commit = os.environ['COMMIT']
-          names = {'Morse.app.tar.gz', 'Morse.dmg', 'Morse-x64-setup.exe', 'Morse-arm64-setup.exe',
-                   'Morse-amd64.deb', 'Morse-x86_64.rpm', 'Morse-x86_64.AppImage'}
+          mac = {'Morse.app.tar.gz', 'Morse.dmg'}
+          every = mac | {'Morse-x64-setup.exe', 'Morse-arm64-setup.exe',
+                         'Morse-amd64.deb', 'Morse-x86_64.rpm', 'Morse-x86_64.AppImage'}
 
           def snapshot(revision, previous):
               entry = git('ls-tree', revision, '--', file)
@@ -429,7 +430,7 @@ jobs:
                       raise ValueError(f'{tag}: published files cannot change and revocation is permanent')
                   if (not isinstance(release, dict) or set(release) != {'status', 'commit', 'files'}
                           or release['status'] != 'active' or not re.fullmatch(r'[0-9a-f]{40}', release['commit'])
-                          or not isinstance(release['files'], dict) or set(release['files']) != names
+                          or not isinstance(release['files'], dict) or set(release['files']) not in (mac, every)
                           or not all(re.fullmatch(r'[0-9a-f]{64}', digest) for digest in release['files'].values())):
                       raise ValueError(f'{tag}: invalid desktop release record')
               return catalog

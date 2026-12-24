@@ -1723,6 +1723,27 @@ jobs:
           refuses "$RUNNER_TEMP/bad-name.json" 'invalid desktop release record'
           printf '%s\n' '{"desktop-v0.1.0":{},"desktop-v0.1.0":{}}' >"$RUNNER_TEMP/duplicate.json"
           refuses "$RUNNER_TEMP/duplicate.json" 'duplicate catalog key'
+          # Every subset of the seven package names and one name no release has: only the Mac pair and all seven sign.
+          names=(Morse.app.tar.gz Morse.dmg Morse-x64-setup.exe Morse-arm64-setup.exe Morse-amd64.deb Morse-x86_64.rpm
+            Morse-x86_64.AppImage Morse-other.zip)
+          signed=()
+          base=$(git rev-parse HEAD)
+          for ((bits=0; bits < 1 << ${#names[@]}; bits++)); do
+            chosen=()
+            for i in "${!names[@]}"; do (( bits >> i & 1 )) && chosen+=("${names[i]}"); done
+            jq --args '.["desktop-v0.1.0"] as $release | {"desktop-v0.2.0":
+              ($release | .files = ($ARGS.positional | map({key:., value:$release.files["Morse.dmg"]}) | from_entries))} + .' \
+              "${chosen[@]}" <"$RUNNER_TEMP/active.json" >"$RUNNER_TEMP/subset.json"
+            git reset -q --hard "$base"
+            if sign_input "$RUNNER_TEMP/subset.json" >"$RUNNER_TEMP/refusal" 2>&1; then
+              signed+=("$bits")
+            else
+              grep -q 'invalid desktop release record' "$RUNNER_TEMP/refusal"
+            fi
+          done
+          # Bits 0 and 1 are the Mac pair, bits 0 to 6 the seven package names.
+          test "${signed[*]}" = '3 127'
+          git reset -q --hard "$base"
           sign_input "$RUNNER_TEMP/revoked.json"
           jq -e '.releases["desktop-v0.1.0"] == {status:"revoked"}' "$RUNNER_TEMP/signed/desktop.statement.json"
           refuses "$RUNNER_TEMP/active.json" 'revocation is permanent'
