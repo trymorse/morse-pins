@@ -1,5 +1,11 @@
 [
   {
+    "sequence": 1565,
+    "time": "2026-12-25T05:01:35Z",
+    "statement": "desktop/1565-20261225T050135Z.statement.json",
+    "bundle": "desktop/1565-20261225T050135Z.sigstore.json"
+  },
+  {
     "sequence": 1564,
     "time": "2026-12-25T04:43:56Z",
     "statement": "desktop/1564-20261225T044356Z.statement.json",
