@@ -165,6 +165,12 @@
     },
     {
       "image": "ghcr.io/phala-network/sglang",
+      "digest": "sha256:11d199064a0d63cd2589b8ba7cd193641ef8d8d71dbfd281cabf72a5dd0d3dbe",
+      "source": "https://github.com/Phala-Network/sglang@d0c9722e4e18d3a30a9e4c7fdccb4fdec9b66657",
+      "first_seen": "2026-12-25"
+    },
+    {
+      "image": "ghcr.io/phala-network/sglang",
       "digest": "sha256:1696a849ddc2760e459ff7c06d735eedfcec3406fa7d17b9a8d974f9ebca21d0",
       "source": "https://github.com/Phala-Network/sglang@82da9278e229402abcb50b46ee5a57e801bb651c",
       "first_seen": "2026-10-17"
