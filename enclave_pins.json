@@ -1978,5 +1978,14 @@
     "pcr2": "cbfd976693e7cd580dd1a1ce3f573884709f2ff9dd388a93ea50da974828a600ee4bf6aadb14377cdd42b09eacec9ec6",
     "built_at": "2026-12-26T20:04:58Z",
     "revoked": false
+  },
+  {
+    "tag": "v2026.12.66-pins-f4581b2",
+    "environment": "prod",
+    "pcr0": "ad79723bda875d3cc18e5e7e59a38b68f145a42319d6635c69554980fd675a6034b9646cd62a6a5b499867f4fad13420",
+    "pcr1": "3b4a7e1b5f13c5a1000b3ed32ef8995ee13e9876329f9bc72650b918329ef9cf4e2e4d1e1e37375dab0ba56ba0974d03",
+    "pcr2": "7db84f9b8c386f213ed41154b1023c857ba1d9d3917e249083e8e28fe9b8957633f850c04a3d0b2b1f7f317787297548",
+    "built_at": "2026-12-26T20:07:01Z",
+    "revoked": false
   }
 ]
