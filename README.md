@@ -67,7 +67,7 @@ Each directory holds `<sequence>-<time>.statement.json`, its `<sequence>-<time>.
 
 ## Check Morse's enclave
 
-Each `prod` entry in `enclave_pins.json` names its source by `tag`, a tag of [morse-enclave](https://github.com/trymorse/morse-enclave). Check out that tag, rebuild the image as its README describes, and compare your PCR0, PCR1, and PCR2 with the entry's. A `dev` entry's `tag` names the unreleased commit Morse built it from. Morse does not publish that source, so nobody can rebuild a `dev` image.
+Each `prod` entry in `enclave_pins.json` names its source by `tag`, a tag of [morse-enclave](https://github.com/trymorse/morse-enclave). Check out that tag, rebuild the image as its README describes, and compare your PCR0, PCR1, and PCR2 with the entry's. A `dev` entry's `tag` names only the release that Morse's code had last reached when it built the image, so several `dev` entries can share a tag, and morse-enclave's tag of that name is not their source. Morse does not publish the source of a `dev` image, so nobody can rebuild one.
 
 Morse pins a release's `prod` image before it publishes the release's source, so the newest `prod` entry can name a tag that morse-enclave does not have yet. The tag appears when that release publishes. The commit a tag names in morse-enclave lists the image's PCR0, PCR1, and PCR2 in its message.
 
