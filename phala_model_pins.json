@@ -81,6 +81,12 @@
     },
     {
       "image": "ghcr.io/phala-network/phala-inference-guard",
+      "digest": "sha256:1f2c7a43525904c7015454f43866ef65724cb2e8c7f10c9512ae7f50ff6640b9",
+      "source": null,
+      "first_seen": "2026-12-27"
+    },
+    {
+      "image": "ghcr.io/phala-network/phala-inference-guard",
       "digest": "sha256:266d1ffe6f8635c20af1155f499ba0419a537a525c243da3712090be3592d2ae",
       "source": null,
       "first_seen": "2026-10-27"
@@ -312,6 +318,12 @@
       "digest": "sha256:fdf817319f25ec54ce6e84113337117f24f2dbf694b8e519e017bcbed86bc9e6",
       "source": "https://github.com/Phala-Network/sglang@35f00f8cfaaa56fa3f13edb9e81ae0ae1d4504ed",
       "first_seen": "2026-11-17"
+    },
+    {
+      "image": "ghcr.io/phala-network/sglang",
+      "digest": "sha256:fec5294f9d0e7d12bb679dacb48ee8d44fa5f0dd1430a2bfa3324c782f9580c5",
+      "source": "https://github.com/Phala-Network/sglang@97934460cf6d72c6a335d2879b6e187201e66fc2",
+      "first_seen": "2026-12-27"
     },
     {
       "image": "grafana/alloy",
