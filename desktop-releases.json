@@ -6,5 +6,16 @@
       "Morse.app.tar.gz": "190d0b2ba87664e9ac00edd5bb45574ea0e93d8c3a3e2ae80f0ff64d3a39b3e0",
       "Morse.dmg": "850acff313a90deb9904eaecece0f5dcbdc5e463a548023bc667f3e06ead361b"
     }
+  },
+  "desktop-v0.1.2": {
+    "status": "active",
+    "commit": "ecdb3fd39e730ede5e9e1ffbfdc855ca487ede56",
+    "files": {
+      "Morse.app.tar.gz": "edbb1a4fd7419351ce9e866fd42b72f92f6d02bf137602fb0adfd670ab089dba",
+      "Morse.dmg": "e0fbc8c29f6fabf33ed92b10ff3e12a466e14ea57533ae983e805801d3d3e674",
+      "Morse-amd64.deb": "b75be416421c7431a1dcd8579847ac44b79a4f26de8ebfc88d5aecd5401b068a",
+      "Morse-x86_64.rpm": "94d7fbf7c569309393fed641bfe70a1869bb231709259726ae9a1414245d8d43",
+      "Morse-x86_64.AppImage": "752c317804ba67fd7dad60bf8b5303ad3c0a4f0477d8a91d401dee589b35f756"
+    }
   }
 }
