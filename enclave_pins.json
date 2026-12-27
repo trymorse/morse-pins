@@ -2005,5 +2005,14 @@
     "pcr2": "29f1f47827c57bbe2d5b02fd10c3cbcf0b0d8096b13320a5ebb072a3d8b0f4b35bf11250b5de25e170dfd1797114093a",
     "built_at": "2026-12-27T20:56:56Z",
     "revoked": false
+  },
+  {
+    "tag": "v2026.12.69",
+    "environment": "prod",
+    "pcr0": "3a2ba94c37158a8cba13d62e1fa3b516b22807c445fd4ab4966ca8c0652aa3657f0830b9a9e2341f700ccceff963eefc",
+    "pcr1": "3b4a7e1b5f13c5a1000b3ed32ef8995ee13e9876329f9bc72650b918329ef9cf4e2e4d1e1e37375dab0ba56ba0974d03",
+    "pcr2": "b4ab4b62e9d58d73ee0ab87d0a360f2c346ed2e24dfe49c1a546d8f3d9172b2256a542213e010f47e1988034fb5547b2",
+    "built_at": "2026-12-27T22:29:00Z",
+    "revoked": false
   }
 ]
