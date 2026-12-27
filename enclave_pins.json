@@ -1987,5 +1987,14 @@
     "pcr2": "1c03a8d5055661e36d984fbc4cdadf80c927021ee14223dba1f2f604c3c5709b3af4e7e4170996a22d632d313a83bfa1",
     "built_at": "2026-12-26T23:33:21Z",
     "revoked": false
+  },
+  {
+    "tag": "v2026.12.67",
+    "environment": "prod",
+    "pcr0": "ffcadccb048d80d8b057e129163aec4c12fe3b9a6daf184c1feb09a2c4905c94e30702fcbeff2a892b943b3e05e6a3a4",
+    "pcr1": "3b4a7e1b5f13c5a1000b3ed32ef8995ee13e9876329f9bc72650b918329ef9cf4e2e4d1e1e37375dab0ba56ba0974d03",
+    "pcr2": "10b64e9cd17bb905194fe228a8dc88502cf1dc472c158f045c230974d60b33e4f6280cb8e2e1440bbca7645014088474",
+    "built_at": "2026-12-27T02:03:30Z",
+    "revoked": false
   }
 ]
