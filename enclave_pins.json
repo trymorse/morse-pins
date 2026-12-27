@@ -1996,5 +1996,14 @@
     "pcr2": "d561b81c56f9ffe58acb46a62c9f5133cf92e8f4cd33bdda8116185d4afded483e5570a70690cbb7c9fb8027ce59a89b",
     "built_at": "2026-12-27T17:44:07Z",
     "revoked": false
+  },
+  {
+    "tag": "v2026.12.68-pins-88c6909",
+    "environment": "prod",
+    "pcr0": "8903fa7f4d86ac639bd0d463cdb19f0f1d09dea1b84375f849f98786b877e1c6738f906a04c1479fd281b507b16230fa",
+    "pcr1": "3b4a7e1b5f13c5a1000b3ed32ef8995ee13e9876329f9bc72650b918329ef9cf4e2e4d1e1e37375dab0ba56ba0974d03",
+    "pcr2": "e7fb5319ad4baaeae7606867ae984c8d80fadeba5b8810e8cf81b25de115f51cb9d0ec3a50e42fc61ae188d9569639f6",
+    "built_at": "2026-12-27T18:27:21Z",
+    "revoked": false
   }
 ]
