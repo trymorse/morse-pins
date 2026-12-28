@@ -17,7 +17,8 @@ jobs:
   # a statement would then depend on it, save the two secrets allowlist.yml reads, which sign nothing;
   # on a uses: that is not pinned to a 40-hex commit SHA, since
   # a moved tag would change what the signer runs with no commit here for the watcher's allowlist
-  # to see; and on a signing config that names a log other than a Rekor v2 shard.
+  # to see; on an Actions cache step or setup action with caching enabled, since a cache holds
+  # mutable state a watcher cannot read; and on a signing config that names a log other than a Rekor v2 shard.
   lint:
     runs-on: ubuntu-latest
     steps:
@@ -45,6 +46,18 @@ jobs:
             unpinned=$(grep -vxE '[A-Za-z0-9_.-]+/[A-Za-z0-9_./-]+@[0-9a-f]{40}' <<<"$uses" || true)
             if [ -n "$uses" ] && [ -n "$unpinned" ]; then
               echo "::error file=$workflow::$workflow uses $unpinned, which is not pinned to a 40-hex commit SHA"
+              failed=1
+            fi
+            cached=$(yq '.. | select(tag == "!!map" and has("uses")) | select(
+              (.uses | tag) == "!!str" and (
+                (.uses | downcase | test("^actions/cache(/|@)"))
+                or ((.uses | downcase | test("^actions/setup-go(/|@)")) and (((.with | tag) == "!!map" and ((.with | to_entries | map(select((.key | tostring | downcase) == "cache"))) | length) > 0 and ((.with | to_entries | map(select((.key | tostring | downcase) == "cache"))) | all_c((.value | tag) == "!!bool" and .value == false))) | not))
+                or ((.uses | downcase | test("^actions/setup-node(/|@)")) and (((.with | tag) == "!!map" and ((.with | to_entries | map(select((.key | tostring | downcase) == "package-manager-cache"))) | length) > 0 and ((.with | to_entries | map(select((.key | tostring | downcase) == "package-manager-cache"))) | all_c((.value | tag) == "!!bool" and .value == false)) and ((.with | to_entries | map(select((.key | tostring | downcase) == "cache"))) | all_c((.value | tag) == "!!bool" and .value == false))) | not))
+                or ((.uses | downcase | test("^actions/setup-[a-z0-9_-]+(/|@)")) and (.with | tag) == "!!map" and ((.with | to_entries | map(select((.key | tostring | downcase) == "cache"))) | any_c(((.value | tag) == "!!bool" and .value == false) | not)))
+              )
+            ) | .uses' "$workflow")
+            if [ -n "$cached" ]; then
+              echo "::error file=$workflow::$workflow uses Actions cache via $cached, which a watcher cannot read"
               failed=1
             fi
           done
@@ -117,6 +130,18 @@ jobs:
           refuses "a reusable workflow on a branch" edit .github/workflows/check.yml .jobs.called.uses trymorse/morse-pins/.github/workflows/sign.yml@main
           refuses "a uses: in flow style" append .github/workflows/check.yml '  flow: {runs-on: ubuntu-latest, steps: [{uses: actions/checkout@v4}]}'
           refuses "a .yaml workflow on a tag" append .github/workflows/other.yaml 'jobs: {x: {runs-on: ubuntu-latest, steps: [{uses: actions/checkout@v4}]}}'
+          cache_sha=55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+          refuses "actions/cache in sign.yml" append .github/workflows/sign.yml "  bad: {runs-on: ubuntu-latest, steps: [{uses: actions/cache@$cache_sha, with: {path: x, key: y}}]}"
+          refuses "actions/cache/restore in sign.yml" append .github/workflows/sign.yml "  bad: {runs-on: ubuntu-latest, steps: [{uses: actions/cache/restore@$cache_sha, with: {path: x, key: y}}]}"
+          refuses "actions/cache/save in check.yml" append .github/workflows/check.yml "  bad: {runs-on: ubuntu-latest, steps: [{uses: actions/cache/save@$cache_sha, with: {path: x, key: y}}]}"
+          refuses "mixed-case Actions/Cache in a .yaml workflow" append .github/workflows/other.yaml "jobs: {x: {runs-on: ubuntu-latest, steps: [{uses: Actions/Cache@$cache_sha}]}}"
+          refuses "actions/setup-go without cache: false" sh -c 'yq -i "del((.jobs.sign.steps[] | select(has(\"uses\") and (.uses | test(\"^actions/setup-go@\")))).with.cache)" .github/workflows/sign.yml'
+          refuses "actions/setup-go with cache: true" sh -c 'yq -i "(.jobs.sign.steps[] | select(has(\"uses\") and (.uses | test(\"^actions/setup-go@\")))).with.cache = true" .github/workflows/sign.yml'
+          refuses "actions/setup-go with string cache false" sh -c 'yq -i "(.jobs.sign.steps[] | select(has(\"uses\") and (.uses | test(\"^actions/setup-go@\")))).with.cache = \"false\"" .github/workflows/sign.yml'
+          refuses "actions/setup-node without package-manager-cache: false" append .github/workflows/sign.yml "  bad: {runs-on: ubuntu-latest, steps: [{uses: actions/setup-node@$cache_sha}]}"
+          refuses "actions/setup-node with cache: npm" append .github/workflows/sign.yml "  bad: {runs-on: ubuntu-latest, steps: [{uses: actions/setup-node@$cache_sha, with: {package-manager-cache: false, cache: npm}}]}"
+          refuses "actions/setup-python with cache: pip" append .github/workflows/sign.yml "  bad: {runs-on: ubuntu-latest, steps: [{uses: actions/setup-python@$cache_sha, with: {cache: pip}}]}"
+          refuses "actions/setup-python with mixed-case Cache: pip" append .github/workflows/sign.yml "  bad: {runs-on: ubuntu-latest, steps: [{uses: actions/setup-python@$cache_sha, with: {Cache: pip}}]}"
           refuses "a signing config that adds the Rekor v1 log" config ".rekorTlogUrls += [$v1]"
           refuses "a signing config that names only the Rekor v1 log" config ".rekorTlogUrls = [$v1]"
           refuses "a signing config that names the Rekor v1 URL as v2" config '.rekorTlogUrls[0].url = "https://rekor.sigstore.dev"'
@@ -973,11 +998,11 @@ jobs:
           fi
           # A short count fails the sign step, and nothing after it commits.
           order=$(yq '[.jobs.sign.steps[] | select(has("id")) | .id] | join(" ")' "$sign_yml")
-          if [ "$order" != "attempt rounds head statements desktop newest cosignatures-cache enclave cosignatures sign commit supersede" ]; then
+          if [ "$order" != "attempt rounds head statements desktop newest enclave cosignatures sign commit supersede" ]; then
             echo "FAIL: sign's steps are $order"; failed=1
           fi
           keep_order=$(yq '[.jobs["keep-alive"].steps[] | select(has("id")) | .id] | join(" ")' "$sign_yml")
-          if [ "$keep_order" != "attempt wait head statements desktop newest cosignatures-cache enclave cosignatures sign commit" ]; then
+          if [ "$keep_order" != "attempt wait head statements desktop newest enclave cosignatures sign commit" ]; then
             echo "FAIL: keep-alive's steps are $keep_order"; failed=1
           fi
           if [ "$(yq -o=json '.jobs.sign.env' "$sign_yml" | jq -cS .)" != "$(yq -o=json '.jobs["keep-alive"].env' "$sign_yml" | jq -cS .)" ]; then
@@ -986,10 +1011,12 @@ jobs:
           if [ "$(yq -o=json '.jobs.sign.steps' "$sign_yml" | jq -cS '.[3:-1]')" != "$(yq -o=json '.jobs["keep-alive"].steps' "$sign_yml" | jq -cS '.[3:]')" ]; then
             echo "FAIL: shared signing steps between sign and keep-alive differ"; failed=1
           fi
-          cache_key=$(yq -e '.jobs.sign.steps[] | select(.id == "cosignatures-cache") | .with.key' "$sign_yml")
-          if [[ $cache_key != *'env.ENCLAVE_COMMIT'* ]] || [[ $cache_key != *"hashFiles('.github/workflows/sign/cosignatures.go')"* ]]; then
-            echo "FAIL: cosignatures-cache key does not include ENCLAVE_COMMIT and cosignatures.go hash: $cache_key"; failed=1
-          fi
+          for step_id in enclave cosignatures; do
+            step_if=$(yq -e ".jobs.sign.steps[] | select(.id == \"$step_id\") | .if" "$sign_yml")
+            if [ "$step_if" != "steps.newest.outputs.current != 'true'" ]; then
+              echo "FAIL: $step_id runs conditionally on $step_if, not steps.newest.outputs.current != 'true'"; failed=1
+            fi
+          done
           sign_concurrency=$(yq -e '.jobs.sign.steps[] | select(.id == "sign") | .env.SIGN_CONCURRENCY' "$sign_yml")
           if ! [[ $sign_concurrency =~ ^[1-9][0-9]*$ ]] || [ "$sign_concurrency" -lt 2 ] || [ "$sign_concurrency" -gt 8 ]; then
             echo "FAIL: SIGN_CONCURRENCY is $sign_concurrency, expected bounded concurrency in 2..8"; failed=1

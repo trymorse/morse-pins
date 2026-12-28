@@ -98,14 +98,8 @@ jobs:
           FRESH: 86400
           FRESH_PODS: 3600
         run: bash "$GITHUB_WORKSPACE/.github/workflows/sign/newest.sh"
-      - id: cosignatures-cache
-        if: steps.newest.outputs.current != 'true'
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ${{ runner.temp }}/cosignatures
-          key: cosignatures-${{ runner.os }}-${{ runner.arch }}-${{ env.ENCLAVE_COMMIT }}-${{ hashFiles('.github/workflows/sign/cosignatures.go') }}
       - id: enclave
-        if: steps.newest.outputs.current != 'true' && steps.cosignatures-cache.outputs.cache-hit != 'true'
+        if: steps.newest.outputs.current != 'true'
         run: |
           set -euo pipefail
           [[ $ENCLAVE_COMMIT =~ ^[0-9a-f]{40}$ ]] || { echo "::error::ENCLAVE_COMMIT is not a commit: $ENCLAVE_COMMIT" >&2; exit 1; }
@@ -114,13 +108,13 @@ jobs:
           git -C "$dir" fetch -q --depth 1 --no-tags "$ENCLAVE_REPO" "$ENCLAVE_COMMIT"
           git -C "$dir" checkout -q --detach FETCH_HEAD
           [ "$(git -C "$dir" rev-parse HEAD)" = "$ENCLAVE_COMMIT" ] || { echo "::error::$ENCLAVE_REPO answered another commit than $ENCLAVE_COMMIT" >&2; exit 1; }
-      - if: steps.newest.outputs.current != 'true' && steps.cosignatures-cache.outputs.cache-hit != 'true'
+      - if: steps.newest.outputs.current != 'true'
         uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
           go-version-file: ${{ runner.temp }}/enclave/go.mod
           cache: false
       - id: cosignatures
-        if: steps.newest.outputs.current != 'true' && steps.cosignatures-cache.outputs.cache-hit != 'true'
+        if: steps.newest.outputs.current != 'true'
         env:
           GOTOOLCHAIN: local
           GOFLAGS: -mod=readonly
@@ -281,14 +275,8 @@ jobs:
           FRESH: 86400
           FRESH_PODS: 3600
         run: bash "$GITHUB_WORKSPACE/.github/workflows/sign/newest.sh"
-      - id: cosignatures-cache
-        if: steps.newest.outputs.current != 'true'
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ${{ runner.temp }}/cosignatures
-          key: cosignatures-${{ runner.os }}-${{ runner.arch }}-${{ env.ENCLAVE_COMMIT }}-${{ hashFiles('.github/workflows/sign/cosignatures.go') }}
       - id: enclave
-        if: steps.newest.outputs.current != 'true' && steps.cosignatures-cache.outputs.cache-hit != 'true'
+        if: steps.newest.outputs.current != 'true'
         run: |
           set -euo pipefail
           [[ $ENCLAVE_COMMIT =~ ^[0-9a-f]{40}$ ]] || { echo "::error::ENCLAVE_COMMIT is not a commit: $ENCLAVE_COMMIT" >&2; exit 1; }
@@ -297,13 +285,13 @@ jobs:
           git -C "$dir" fetch -q --depth 1 --no-tags "$ENCLAVE_REPO" "$ENCLAVE_COMMIT"
           git -C "$dir" checkout -q --detach FETCH_HEAD
           [ "$(git -C "$dir" rev-parse HEAD)" = "$ENCLAVE_COMMIT" ] || { echo "::error::$ENCLAVE_REPO answered another commit than $ENCLAVE_COMMIT" >&2; exit 1; }
-      - if: steps.newest.outputs.current != 'true' && steps.cosignatures-cache.outputs.cache-hit != 'true'
+      - if: steps.newest.outputs.current != 'true'
         uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
           go-version-file: ${{ runner.temp }}/enclave/go.mod
           cache: false
       - id: cosignatures
-        if: steps.newest.outputs.current != 'true' && steps.cosignatures-cache.outputs.cache-hit != 'true'
+        if: steps.newest.outputs.current != 'true'
         env:
           GOTOOLCHAIN: local
           GOFLAGS: -mod=readonly
