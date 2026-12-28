@@ -6,7 +6,8 @@ set -euo pipefail
 read -ra files <<<"$VENDOR_FILES"
 read -ra v5_files <<<"$VENDOR_V5_FILES"
 read -ra v6_files <<<"$VENDOR_V6_FILES"
-for file in enclave_pins.json "${files[@]}" "${v5_files[@]}" "${v6_files[@]}"; do
+read -ra v7_files <<<"$VENDOR_V7_FILES"
+for file in enclave_pins.json "${files[@]}" "${v5_files[@]}" "${v6_files[@]}" "${v7_files[@]}"; do
   [ -f "$file" ] && [ ! -L "$file" ] || { echo "$file is not a regular file" >&2; exit 1; }
   [ "$(git ls-tree --format='%(objectmode) %(objectname)' "$COMMIT" -- "$file")" = "100644 $(git hash-object -- "$file")" ] ||
     { echo "$file is not the regular file at $COMMIT" >&2; exit 1; }
@@ -88,21 +89,22 @@ check(document, 1)
   jq -jcS . "$1" >"$RUNNER_TEMP/jcs"
 }
 : >"$RUNNER_TEMP/hashes"
-for file in $(printf '%s\n' "${files[@]}" "${v5_files[@]}" "${v6_files[@]}" | sort -u); do
+for file in $(printf '%s\n' "${files[@]}" "${v5_files[@]}" "${v6_files[@]}" "${v7_files[@]}" | sort -u); do
   jcs "$file"
   hash=$(sha256sum "$RUNNER_TEMP/jcs" | cut -c1-64)
   printf '%s\t%s\n' "$file" "$hash" >>"$RUNNER_TEMP/hashes"
 done
-for name in vendor vendor-v5 vendor-v6; do
+for name in vendor vendor-v5 vendor-v6 vendor-v7; do
   case $name in
     vendor) type=morse-vendor-pins-v1 list=${files[*]} ;;
     vendor-v5) type=morse-vendor-pins-v5 list=${v5_files[*]} ;;
     vendor-v6) type=morse-vendor-pins-v6 list=${v6_files[*]} ;;
+    vendor-v7) type=morse-vendor-pins-v7 list=${v7_files[*]} ;;
   esac
   jq -jcSRn --arg type "$type" --arg list "$list" --argjson sequence "$SEQUENCE" --arg commit "$COMMIT" --arg time "$TIME" '
     ([inputs | split("\t") | {key: .[0], value: .[1]}] | from_entries) as $hashes
     | {type: $type, sequence: $sequence, pins_commit: $commit, time: $time,
-       files: ($list | split(" ") | map({key: (if startswith("v5/") or startswith("v6/") then . else "v4/\(.)" end), value: $hashes[.]}) | from_entries)}' "$RUNNER_TEMP/hashes" >"$RUNNER_TEMP/signed/$name.statement.json"
+       files: ($list | split(" ") | map({key: (if startswith("v5/") or startswith("v6/") or startswith("v7/") then . else "v4/\(.)" end), value: $hashes[.]}) | from_entries)}' "$RUNNER_TEMP/hashes" >"$RUNNER_TEMP/signed/$name.statement.json"
 done
 routes_max=4194304
 [ ! -L routes ] || { echo "routes is a symlink" >&2; exit 1; }

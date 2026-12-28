@@ -33,6 +33,7 @@ jobs:
       VENDOR_FILES: near_pins.json phala_model_pins.json phala_pins.json tinfoil_pins.json
       VENDOR_V5_FILES: near_pins.json phala_model_pins.json v5/phala_pins.json tinfoil_pins.json
       VENDOR_V6_FILES: near_pins.json phala_model_pins.json v5/phala_pins.json tinfoil_pins.json v6/phala_server_images.json
+      VENDOR_V7_FILES: near_pins.json phala_model_pins.json v5/phala_pins.json tinfoil_pins.json v7/phala_server_images.json
       SIGNING_CONFIG: .github/workflows/sigstore-signing-config.json
       STATEMENTS_BRANCH: statements/images
       ENCLAVE_REPO: https://github.com/trymorse/morse-enclave.git
@@ -178,6 +179,7 @@ jobs:
       VENDOR_FILES: near_pins.json phala_model_pins.json phala_pins.json tinfoil_pins.json
       VENDOR_V5_FILES: near_pins.json phala_model_pins.json v5/phala_pins.json tinfoil_pins.json
       VENDOR_V6_FILES: near_pins.json phala_model_pins.json v5/phala_pins.json tinfoil_pins.json v6/phala_server_images.json
+      VENDOR_V7_FILES: near_pins.json phala_model_pins.json v5/phala_pins.json tinfoil_pins.json v7/phala_server_images.json
       SIGNING_CONFIG: .github/workflows/sigstore-signing-config.json
       STATEMENTS_BRANCH: statements/images
       ENCLAVE_REPO: https://github.com/trymorse/morse-enclave.git
