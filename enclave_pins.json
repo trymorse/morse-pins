@@ -2023,5 +2023,14 @@
     "pcr2": "afed4cd58d3444efc8fe1d28b44677cedd3bf5dbf285036fe8b40a6bf4e5fc1ab76d857f14715e7ddd97cf9dbe3ed462",
     "built_at": "2026-12-28T20:40:32Z",
     "revoked": false
+  },
+  {
+    "tag": "v2026.12.71-pins-839e8b8",
+    "environment": "prod",
+    "pcr0": "9576919f8f42edf98bba639f6559ae6adf518d114f1f96a0c26917a1f8bdcc33b6b646dc64a6834738c70508f9d0b2bf",
+    "pcr1": "3b4a7e1b5f13c5a1000b3ed32ef8995ee13e9876329f9bc72650b918329ef9cf4e2e4d1e1e37375dab0ba56ba0974d03",
+    "pcr2": "3ab41dc9352d36bd3e8bf12578ea423d429f25ca7431ca329eb718e2d73ec3933fb88a7382d7534afe03f008998c01ce",
+    "built_at": "2026-12-28T21:37:02Z",
+    "revoked": false
   }
 ]
