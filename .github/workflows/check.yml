@@ -973,8 +973,26 @@ jobs:
           fi
           # A short count fails the sign step, and nothing after it commits.
           order=$(yq '[.jobs.sign.steps[] | select(has("id")) | .id] | join(" ")' "$sign_yml")
-          if [ "$order" != "attempt wait head statements desktop newest enclave cosignatures sign commit" ]; then
+          if [ "$order" != "attempt rounds head statements desktop newest cosignatures-cache enclave cosignatures sign commit supersede" ]; then
             echo "FAIL: sign's steps are $order"; failed=1
+          fi
+          keep_order=$(yq '[.jobs["keep-alive"].steps[] | select(has("id")) | .id] | join(" ")' "$sign_yml")
+          if [ "$keep_order" != "attempt wait head statements desktop newest cosignatures-cache enclave cosignatures sign commit" ]; then
+            echo "FAIL: keep-alive's steps are $keep_order"; failed=1
+          fi
+          if [ "$(yq -o=json '.jobs.sign.env' "$sign_yml" | jq -cS .)" != "$(yq -o=json '.jobs["keep-alive"].env' "$sign_yml" | jq -cS .)" ]; then
+            echo "FAIL: sign and keep-alive env blocks differ"; failed=1
+          fi
+          if [ "$(yq -o=json '.jobs.sign.steps' "$sign_yml" | jq -cS '.[3:-1]')" != "$(yq -o=json '.jobs["keep-alive"].steps' "$sign_yml" | jq -cS '.[3:]')" ]; then
+            echo "FAIL: shared signing steps between sign and keep-alive differ"; failed=1
+          fi
+          cache_key=$(yq -e '.jobs.sign.steps[] | select(.id == "cosignatures-cache") | .with.key' "$sign_yml")
+          if [[ $cache_key != *'env.ENCLAVE_COMMIT'* ]] || [[ $cache_key != *"hashFiles('.github/workflows/sign/cosignatures.go')"* ]]; then
+            echo "FAIL: cosignatures-cache key does not include ENCLAVE_COMMIT and cosignatures.go hash: $cache_key"; failed=1
+          fi
+          sign_concurrency=$(yq -e '.jobs.sign.steps[] | select(.id == "sign") | .env.SIGN_CONCURRENCY' "$sign_yml")
+          if ! [[ $sign_concurrency =~ ^[1-9][0-9]*$ ]] || [ "$sign_concurrency" -lt 2 ] || [ "$sign_concurrency" -gt 8 ]; then
+            echo "FAIL: SIGN_CONCURRENCY is $sign_concurrency, expected bounded concurrency in 2..8"; failed=1
           fi
           if [ "$(yq '.jobs.sign.steps[] | select(.id == "commit") | .if' "$sign_yml")" != "steps.newest.outputs.current != 'true' && steps.sign.outputs.empty != 'true'" ] ||
             [ "$(yq '[.jobs.sign.steps[] | select(has("continue-on-error")) | .id] | join(" ")' "$sign_yml")" != desktop ] ||
@@ -1254,7 +1272,7 @@ jobs:
               cp "$RUNNER_TEMP/answers/$answer.json" "$case/$n.json"
             done
             rm -f "$run"/signed/*.sigstore.json
-            env RUNNER_TEMP="$run" TUF_URL="${TUF_URL:-http://127.0.0.1:8721}" TRIES="$tries" SIGNING_CONFIG="$config" IDENTITY="$identity" ISSUER="$issuer" COMMIT="$commit" WITNESSES="$witnesses" \
+            env GITHUB_WORKSPACE="$PWD" RUNNER_TEMP="$run" TUF_URL="${TUF_URL:-http://127.0.0.1:8721}" TRIES="$tries" SIGN_CONCURRENCY=1 SIGNING_CONFIG="$config" IDENTITY="$identity" ISSUER="$issuer" COMMIT="$commit" WITNESSES="$witnesses" \
               CASE="$case" WANT_CONFIG="$config" WANT_IDENTITY="$identity" WANT_ISSUER="$issuer" WANT_COMMIT="$commit" \
               bash --noprofile --norc -eo pipefail "$RUNNER_TEMP/sign.sh" >"$case/out" 2>&1 || got=$?
             if [ "$got" != "$want" ]; then
@@ -1285,6 +1303,69 @@ jobs:
           signs "desktop is short three times but shared statements are witnessed" 0 6 2 2 2 4 4 4
           if [ -e "$run/signed/desktop.statement.json" ] || [ -e "$run/signed/desktop.sigstore.json" ]; then
             echo 'FAIL: commit could pick up a desktop statement without enough witnesses'; failed=1
+          fi
+
+          # Parallel signing bounds concurrent cosign sign-blob processes to SIGN_CONCURRENCY while
+          # preserving per-statement verification and failure handling.
+          par=$RUNNER_TEMP/parallel
+          mkdir -p "$par/signed"
+          cp "$checker" "$par/cosignatures"
+          cat >"$par/cosign" <<'PCOSIGN'
+          #!/usr/bin/env bash
+          set -euo pipefail
+          case $1 in
+            sign-blob)
+              (
+                flock 9
+                cur=$(($(cat "$CASE/active" 2>/dev/null || echo 0) + 1))
+                echo "$cur" >"$CASE/active"
+                peak=$(cat "$CASE/peak" 2>/dev/null || echo 0)
+                [ "$cur" -le "$peak" ] || echo "$cur" >"$CASE/peak"
+              ) 9>"$CASE/lock"
+              sleep 0.25
+              name=$(basename "$7" .statement.json)
+              if [ "$name" = "${FAIL_NAME:-}" ]; then
+                cp "$CASE/short.json" "$6"
+              else
+                cp "$CASE/ok.json" "$6"
+              fi
+              (
+                flock 9
+                cur=$(($(cat "$CASE/active") - 1))
+                echo "$cur" >"$CASE/active"
+              ) 9>"$CASE/lock"
+              ;;
+            verify-blob)
+              [ -s "$3" ] && [ -s "${11}" ]
+              ;;
+            *) exit 1 ;;
+          esac
+          PCOSIGN
+          chmod +x "$par/cosign"
+          pcase=$(mktemp -d)
+          cp "$RUNNER_TEMP/answers/4.json" "$pcase/ok.json"
+          cp "$RUNNER_TEMP/answers/2.json" "$pcase/short.json"
+          for name in dev prod vendor vendor-v5 vendor-v6 routes-prod; do
+            printf '{"%s":1}' "$name" >"$par/signed/$name.statement.json"
+          done
+          if ! env GITHUB_WORKSPACE="$PWD" RUNNER_TEMP="$par" TUF_URL="http://127.0.0.1:8721" TRIES="$tries" SIGN_CONCURRENCY="$sign_concurrency" SIGNING_CONFIG="$config" IDENTITY="$identity" ISSUER="$issuer" COMMIT="$commit" WITNESSES="$witnesses" \
+            CASE="$pcase" bash --noprofile --norc -eo pipefail "$RUNNER_TEMP/sign.sh" >"$pcase/out" 2>&1; then
+            echo "FAIL: parallel signing failed:"; cat "$pcase/out"; failed=1
+          else
+            peak=$(cat "$pcase/peak" 2>/dev/null || echo 0)
+            if [ "$peak" -lt 2 ] || [ "$peak" -gt "$sign_concurrency" ]; then
+              echo "FAIL: parallel signing peak concurrency was $peak, expected 2..$sign_concurrency"; failed=1
+            fi
+            for name in dev prod vendor vendor-v5 vendor-v6 routes-prod; do
+              if ! cmp -s "$pcase/ok.json" "$par/signed/$name.sigstore.json"; then
+                echo "FAIL: parallel signing did not write $name bundle"; failed=1
+              fi
+            done
+          fi
+          rm -f "$par"/signed/*.sigstore.json
+          if env GITHUB_WORKSPACE="$PWD" RUNNER_TEMP="$par" TUF_URL="http://127.0.0.1:8721" TRIES="$tries" SIGN_CONCURRENCY="$sign_concurrency" SIGNING_CONFIG="$config" IDENTITY="$identity" ISSUER="$issuer" COMMIT="$commit" WITNESSES="$witnesses" \
+            CASE="$pcase" FAIL_NAME=prod bash --noprofile --norc -eo pipefail "$RUNNER_TEMP/sign.sh" >"$pcase/fail.out" 2>&1; then
+            echo "FAIL: parallel signing succeeded when prod had too few witnesses"; failed=1
           fi
           exit $failed
 
@@ -1493,6 +1574,44 @@ jobs:
             echo "FAIL: an unreadable origin did not say so but: $(cat "$work/log")"; failed=1
           fi
           git -C "$repo" remote set-url origin "$work/origin.git"
+          # A concurrent push from the other concurrency group landing between fetch and push retries
+          # on top of the new tip, keeping both commits' statements and indexes.
+          race_dir=$work/race
+          mkdir -p "$race_dir"
+          git -c init.defaultBranch=main init -q "$race_dir/other"
+          git -C "$race_dir/other" fetch -q "$work/origin.git" "refs/heads/$branch"
+          git -C "$race_dir/other" checkout -q FETCH_HEAD
+          mkdir -p "$race_dir/other/pods-prod"
+          printf '{"statement":"pods-prod 1002"}' >"$race_dir/other/pods-prod/1002-20261110T012000Z.statement.json"
+          printf '{"bundle":"pods-prod 1002"}' >"$race_dir/other/pods-prod/1002-20261110T012000Z.sigstore.json"
+          printf '[{"sequence":1002,"time":"2026-11-10T01:20:00Z","statement":"pods-prod/1002-20261110T012000Z.statement.json","bundle":"pods-prod/1002-20261110T012000Z.sigstore.json"},{"sequence":1000,"time":"2026-11-10T00:40:00Z","statement":"pods-prod/1000-20261110T004000Z.statement.json","bundle":"pods-prod/1000-20261110T004000Z.sigstore.json"}]\n' >"$race_dir/other/pods-prod/index.json"
+          git -C "$race_dir/other" add -A
+          git -C "$race_dir/other" -c user.name=check -c user.email=check@example.com commit -qm "concurrent keep-alive commit"
+          race_commit=$(git -C "$race_dir/other" rev-parse HEAD)
+          git -C "$work/origin.git" fetch -q "$race_dir/other" "$race_commit"
+          printf '%s\n' '#!/usr/bin/env bash' 'set -euo pipefail' \
+            "if [ ! -e \"$race_dir/fired\" ]; then touch \"$race_dir/fired\"; unset GIT_QUARANTINE_PATH GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES; git update-ref \"refs/heads/$branch\" \"$race_commit\"; exit 1; fi" \
+            >"$work/origin.git/hooks/pre-receive"
+          chmod +x "$work/origin.git/hooks/pre-receive"
+          sequence=1001
+          signed prod
+          if ! run 1001 2026-11-10T01:30:00Z; then
+            echo "FAIL: commit did not retry after a concurrent push race:"; cat "$work/log"; failed=1
+          else
+            if [ ! -e "$race_dir/fired" ]; then
+              echo "FAIL: pre-receive race hook never fired"; failed=1
+            fi
+            if [ "$(show pods-prod/1002-20261110T012000Z.statement.json)" != '{"statement":"pods-prod 1002"}' ]; then
+              echo "FAIL: concurrent pods-prod statement was lost after push retry"; failed=1
+            fi
+            if [ "$(show prod/1001-20261110T013000Z.statement.json)" != '{"statement":"prod 1001"}' ]; then
+              echo "FAIL: retried prod statement was not committed"; failed=1
+            fi
+            if ! lists pods-prod 1002-20261110T012000Z 1000-20261110T004000Z; then
+              echo "FAIL: concurrent pods-prod index was lost after push retry"; failed=1
+            fi
+          fi
+          rm -f "$work/origin.git/hooks/pre-receive"
           # A statement the branch holds without its bundle stops every commit until it is mended.
           scratch=$work/scratch
           git -c init.defaultBranch=main init -q "$scratch"
@@ -1526,10 +1645,11 @@ jobs:
           sign_yml=$PWD/.github/workflows/sign.yml
           work=$RUNNER_TEMP/rounds
           mkdir -p "$work/bin" "$work/nosleep"
-          yq -e '.jobs.rounds.steps[] | select(.id == "rounds") | .run' "$sign_yml" >"$work/rounds.sh"
-          yq -e '.jobs.sign.steps[] | select(.id == "wait") | .run' "$sign_yml" >"$work/wait.sh"
-          keep=$(yq -e '.jobs.rounds.steps[] | select(.id == "rounds") | .env.KEEP_ROUNDS' "$sign_yml")
-          keep_after=$(yq -e '.jobs.sign.steps[] | select(.id == "wait") | .env.KEEP_AFTER' "$sign_yml")
+          yq -e '.jobs.sign.steps[] | select(.id == "rounds") | .run' "$sign_yml" >"$work/rounds.sh"
+          yq -e '.jobs["keep-alive"].steps[] | select(.id == "wait") | .run' "$sign_yml" >"$work/wait.sh"
+          keep=$(yq -e '.jobs.sign.steps[] | select(.id == "rounds") | .env.KEEP_ROUNDS' "$sign_yml")
+          keep_after=$(yq -e '.jobs["keep-alive"].steps[] | select(.id == "wait") | .env.KEEP_AFTER' "$sign_yml")
+          poll=$(yq -e '.jobs["keep-alive"].steps[] | select(.id == "wait") | .env.POLL' "$sign_yml")
           fresh_pods=$(yq -e '.jobs.sign.steps[] | select(.id == "newest") | .env.FRESH_PODS' "$sign_yml")
           branch=$(yq -e '.jobs.sign.env.STATEMENTS_BRANCH' "$sign_yml")
 
@@ -1541,15 +1661,27 @@ jobs:
           if [ $((keep * keep_after)) -lt 95400 ]; then
             echo "FAIL: $keep rounds of $keep_after seconds last less than 26.5 hours"; failed=1
           fi
-          if [ "$(yq '.jobs.sign.strategy | [.["max-parallel"], .["fail-fast"], .matrix.round] | join(" ")' "$sign_yml")" != \
-            "1 false $(printf '%s{{ fromJSON(needs.rounds.outputs.rounds) }}' '$')" ]; then
-            echo "FAIL: sign's rounds do not run one at a time, each after a failed one, as the rounds job lists them"; failed=1
+          if [ "$(yq '.concurrency' "$sign_yml")" != "null" ]; then
+            echo "FAIL: sign.yml has a workflow-level concurrency group that stalls round 0 behind keep-alive"; failed=1
           fi
-          if [ "$(yq '.jobs.sign.steps[] | select(.id == "wait") | .if' "$sign_yml")" != "matrix.round != 0" ]; then
-            echo "FAIL: the wait step does not skip the first round"; failed=1
+          if [ "$(yq '.jobs.sign.needs' "$sign_yml")" != "null" ]; then
+            echo "FAIL: sign job waits on a pre-job instead of running directly on push"; failed=1
+          fi
+          if [ "$(yq '.jobs.sign.concurrency | [.group, .["cancel-in-progress"]] | join(" ")' "$sign_yml")" != "sign false" ]; then
+            echo "FAIL: sign job concurrency is not 'sign false'"; failed=1
+          fi
+          if [ "$(yq '.jobs["keep-alive"].concurrency | [.group, .["cancel-in-progress"]] | join(" ")' "$sign_yml")" != "sign-keep-alive true" ]; then
+            echo "FAIL: keep-alive concurrency is not 'sign-keep-alive true'"; failed=1
+          fi
+          if [ "$poll" != 5 ]; then
+            echo "FAIL: keep-alive wait POLL is $poll, not 5"; failed=1
+          fi
+          if [ "$(yq '.jobs["keep-alive"].strategy | [.["max-parallel"], .["fail-fast"], .matrix.round] | join(" ")' "$sign_yml")" != \
+            "1 false $(printf '%s{{ fromJSON(needs.sign.outputs.rounds) }}' '$')" ]; then
+            echo "FAIL: keep-alive rounds do not run one at a time, each after a failed one, as sign outputs them"; failed=1
           fi
 
-          # The rounds job's list for a checkout holding the files given, in the run attempt given.
+          # The rounds step's list for a checkout holding the files given, in the run attempt given.
           rounds() {
             local attempt=$1 dir
             shift
@@ -1560,20 +1692,20 @@ jobs:
             git -C "$dir" add -A
             git -C "$dir" -c user.name=check -c user.email=check@example.com commit -qm pins
             (cd "$dir" && GITHUB_OUTPUT="$dir.out" GITHUB_RUN_ATTEMPT=$attempt KEEP_ROUNDS=$keep bash --noprofile --norc -eo pipefail "$work/rounds.sh")
-            sed -n 's/^rounds=//p' "$dir.out"
+            printf '%s %s\n' "$(sed -n 's/^has_keep=//p' "$dir.out")" "$(sed -n 's/^rounds=//p' "$dir.out")"
           }
-          all=$(jq -cn --argjson keep "$keep" '[range(0; $keep + 1)]')
+          all=$(jq -cn --argjson keep "$keep" '[range(1; $keep + 1)]')
           for files in "" "routes/prod/routes.json routes/prod/base"; do
             # shellcheck disable=SC2086 # why: each case lists its files split on spaces.
             got=$(rounds 1 $files)
-            [ "$got" = "[0]" ] || { echo "FAIL: a commit holding '$files' signs in rounds $got, not [0]"; failed=1; }
+            [ "$got" = "false []" ] || { echo "FAIL: a commit holding '$files' signs keep-alive $got, not 'false []'"; failed=1; }
           done
           for files in pods/prod/pods.json pods/dev/pods.json desktop-releases.json; do
             got=$(rounds 1 "$files")
-            [ "$got" = "$all" ] || { echo "FAIL: a commit holding $files signs in rounds $got, not $all"; failed=1; }
+            [ "$got" = "true $all" ] || { echo "FAIL: a commit holding $files signs keep-alive $got, not 'true $all'"; failed=1; }
           done
           got=$(rounds 2 pods/prod/pods.json)
-          [ "$got" = "[0]" ] || { echo "FAIL: a second attempt signs in rounds $got, not [0]"; failed=1; }
+          [ "$got" = "false []" ] || { echo "FAIL: a second attempt signs keep-alive $got, not 'false []'"; failed=1; }
 
           # Builds a pins main at a commit holding a prod pod list and a desktop catalog, and a statements
           # branch whose newest pods-prod and desktop statements name the commits and times given.
@@ -1653,6 +1785,46 @@ jobs:
             echo "FAIL: a round after main moved did not stop but exited $got:"; cat "$work/log"; failed=1
           elif [ "$(cat "$work/gh.log" 2>/dev/null)" != "api -X POST repos/trymorse/morse-pins/actions/runs/7/cancel" ]; then
             echo "FAIL: a round after main moved did not cancel its run but called gh with: $(cat "$work/gh.log" 2>/dev/null)"; failed=1
+          fi
+
+          # The supersede step cancels older active sign.yml runs whole before keep-alive starts,
+          # leaving self and newer runs untouched.
+          yq -e '.jobs.sign.steps[] | select(.id == "supersede") | .run' "$sign_yml" >"$work/supersede.sh"
+          mkdir -p "$work/supbin"
+          cat >"$work/supbin/gh" <<'SUPGH'
+          #!/usr/bin/env bash
+          set -euo pipefail
+          if [ "$1" = api ] && [ "$2" = -X ]; then
+            echo "$*" >>"$SUP_LOG"
+            exit 0
+          fi
+          case "$2" in
+            *status=in_progress*)
+              json='{"workflow_runs":[{"id":10,"run_number":5},{"id":20,"run_number":7},{"id":30,"run_number":8}]}'
+              ;;
+            *status=queued*)
+              json='{"workflow_runs":[{"id":15,"run_number":6}]}'
+              ;;
+            *)
+              json='{"workflow_runs":[]}'
+              ;;
+          esac
+          jq -r "$4" <<<"$json"
+          SUPGH
+          chmod +x "$work/supbin/gh"
+          rm -f "$work/sup.log"
+          sup_ws=$PWD
+          if ! (cd "$repo" && PATH="$work/supbin:$PATH" SUP_LOG="$work/sup.log" GITHUB_WORKSPACE="$sup_ws" GH_TOKEN=token \
+            GITHUB_REPOSITORY=trymorse/morse-pins GITHUB_RUN_ID=20 GITHUB_RUN_NUMBER=7 \
+            bash --noprofile --norc -eo pipefail "$work/supersede.sh" >"$work/sup.out" 2>&1); then
+            echo "FAIL: supersede step failed:"; cat "$work/sup.out"; failed=1
+          else
+            want_sup=$(printf '%s\n' \
+              "api -X POST repos/trymorse/morse-pins/actions/runs/10/cancel" \
+              "api -X POST repos/trymorse/morse-pins/actions/runs/15/cancel")
+            if [ "$(cat "$work/sup.log" 2>/dev/null)" != "$want_sup" ]; then
+              echo "FAIL: supersede called gh with: $(cat "$work/sup.log" 2>/dev/null)"; failed=1
+            fi
           fi
           exit $failed
 
