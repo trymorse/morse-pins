@@ -1,5 +1,11 @@
 [
   {
+    "sequence": 1675,
+    "time": "2026-12-28T23:37:32Z",
+    "statement": "desktop/1675-20261228T233732Z.statement.json",
+    "bundle": "desktop/1675-20261228T233732Z.sigstore.json"
+  },
+  {
     "sequence": 1674,
     "time": "2026-12-28T23:12:48Z",
     "statement": "desktop/1674-20261228T231248Z.statement.json",
@@ -52,11 +58,5 @@
     "time": "2026-12-28T21:22:18Z",
     "statement": "desktop/1666-20261228T212218Z.statement.json",
     "bundle": "desktop/1666-20261228T212218Z.sigstore.json"
-  },
-  {
-    "sequence": 1665,
-    "time": "2026-12-28T20:42:24Z",
-    "statement": "desktop/1665-20261228T204224Z.statement.json",
-    "bundle": "desktop/1665-20261228T204224Z.sigstore.json"
   }
 ]
