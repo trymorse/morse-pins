@@ -2050,5 +2050,14 @@
     "pcr2": "df767a734d03a29bf147d01de823349cb2222cbaea41c2e94e516b6d37ef419a26a1aa98eb924927f33cbce3fc0bc8cd",
     "built_at": "2026-12-29T07:20:42Z",
     "revoked": false
+  },
+  {
+    "tag": "v2026.12.73-routes-5bf1ce899ca6-pins-84b56e2",
+    "environment": "prod",
+    "pcr0": "f05634454e86055c675d808922dafcfa01a219d3f5c599338839856a3016e95304d9645afe08a4bf4a4c9630d17b1933",
+    "pcr1": "3b4a7e1b5f13c5a1000b3ed32ef8995ee13e9876329f9bc72650b918329ef9cf4e2e4d1e1e37375dab0ba56ba0974d03",
+    "pcr2": "6dacf760bfea11f1d0e953346c33ae7b04a03ccbf60e4e97b989e854a687b378778edbb4f51ba28669396957de3d7333",
+    "built_at": "2026-12-29T07:29:00Z",
+    "revoked": false
   }
 ]
