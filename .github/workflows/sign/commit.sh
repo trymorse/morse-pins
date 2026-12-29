@@ -24,7 +24,7 @@ for push_try in 1 2 3; do
   names=()
   for statement in "$RUNNER_TEMP"/signed/*.statement.json; do
     name=$(basename "$statement" .statement.json)
-    [[ $name =~ ^(dev|prod|vendor|vendor-v5|vendor-v6|vendor-v7|routes-dev|routes-prod|pods-dev|pods-prod|desktop)$ ]] || { echo "::error::unknown statement $name" >&2; exit 1; }
+    [[ $name =~ ^(dev|prod|vendor|vendor-v5|vendor-v6|vendor-v7|morse-hosts|routes-dev|routes-prod|pods-dev|pods-prod|desktop)$ ]] || { echo "::error::unknown statement $name" >&2; exit 1; }
     names+=("$name")
     for suffix in statement.json sigstore.json; do
       path=$name/$SEQUENCE-$stamp.$suffix

@@ -148,3 +148,24 @@ for environment in dev prod; do
     {type: "morse-pods-v1", environment: $environment, sequence: $sequence, pins_commit: $commit, time: $time,
      files: {"pods/\($environment)/pods.json": $hash}}' >"$RUNNER_TEMP/signed/pods-$environment.statement.json"
 done
+morse_hosts_file=morse_hosts_pins.json
+morse_hosts_max=262144
+if [ -e "$morse_hosts_file" ] || [ -L "$morse_hosts_file" ] || [ -n "$(git ls-tree --name-only "$COMMIT" -- "$morse_hosts_file")" ]; then
+  [ -f "$morse_hosts_file" ] && [ ! -L "$morse_hosts_file" ] || { echo "$morse_hosts_file is not a regular file" >&2; exit 1; }
+  [ "$(git ls-tree --format='%(objectmode) %(objectname)' "$COMMIT" -- "$morse_hosts_file")" = "100644 $(git hash-object -- "$morse_hosts_file")" ] ||
+    { echo "$morse_hosts_file is not the regular file at $COMMIT" >&2; exit 1; }
+  size=$(wc -c <"$morse_hosts_file")
+  [ "$size" -ge 1 ] && [ "$size" -le "$morse_hosts_max" ] || { echo "$morse_hosts_file is $size bytes, not 1 to $morse_hosts_max" >&2; exit 1; }
+  jcs "$morse_hosts_file"
+  jq -e '
+    .schema_version == 1
+    and (.min_gpus | type == "number" and . >= 1)
+    and (.images | type == "array" and length > 0 and all(.[]; (.name | type == "string" and length > 0) and ([.mrtd, .rtmr1, .rtmr2] | all(.[]; type == "string" and test("^[0-9a-f]{96}$")))))
+    and (.boot_digests | type == "array" and length > 0 and all(.[]; type == "string" and test("^[0-9a-f]{64}$")))
+    and (.model_digests | type == "array" and length > 0 and all(.[]; type == "string" and test("^[0-9a-f]{64}$")))
+  ' "$RUNNER_TEMP/jcs" >/dev/null || { echo "$morse_hosts_file failed morse-hosts-pins-v1 schema check" >&2; exit 1; }
+  hash=$(sha256sum "$RUNNER_TEMP/jcs" | cut -c1-64)
+  jq -jcSn --arg hash "$hash" --argjson sequence "$SEQUENCE" --arg commit "$COMMIT" --arg time "$TIME" '
+    {type: "morse-hosts-pins-v1", sequence: $sequence, pins_commit: $commit, time: $time,
+     files: {"morse_hosts_pins.json": $hash}}' >"$RUNNER_TEMP/signed/morse-hosts.statement.json"
+fi
