@@ -164,10 +164,17 @@ if [ -e "$morse_hosts_file" ] || [ -L "$morse_hosts_file" ] || [ -n "$(git ls-tr
   [ "$size" -ge 1 ] && [ "$size" -le "$morse_hosts_max" ] || { echo "$morse_hosts_file is $size bytes, not 1 to $morse_hosts_max" >&2; exit 1; }
   jcs --allow-newline "$morse_hosts_file"
   jq -e '
-    (.schema_version == 1 or (.schema_version == 2
+    def registers: all(.[]; type == "string" and length == 96 and test("^[0-9a-f]{96}$"));
+    def tagged:
+      (.platform == "tdx" and (keys == ["mrtd", "name", "platform", "rtmr1", "rtmr2"]) and ([.mrtd, .rtmr1, .rtmr2] | registers))
+      or (.platform == "snp" and (keys == ["measurement", "name", "platform", "report_data"]) and ([.measurement] | registers)
+        and (.report_data == "caller" or .report_data == "snp-kmr-v1"));
+    .schema_version as $schema
+    | ($schema == 1 or (($schema == 2 or $schema == 3)
       and (.launch_files | type == "array" and length > 0 and all(.[]; ([.name, .content] | all(.[]; type == "string" and length > 0))))))
     and (.min_gpus | type == "number" and . >= 1)
-    and (.images | type == "array" and length > 0 and all(.[]; (.name | type == "string" and length > 0) and ([.mrtd, .rtmr1, .rtmr2] | all(.[]; type == "string" and length == 96 and test("^[0-9a-f]{96}$")))))
+    and (.images | type == "array" and length > 0 and all(.[]; (.name | type == "string" and length > 0)
+      and (if $schema == 3 then tagged else ([.mrtd, .rtmr1, .rtmr2] | registers) end)))
     and (.boot_digests | type == "array" and length > 0 and all(.[]; type == "string" and length == 64 and test("^[0-9a-f]{64}$")))
     and (.model_digests | type == "array" and length > 0 and all(.[]; type == "string" and length == 64 and test("^[0-9a-f]{64}$")))
   ' "$RUNNER_TEMP/jcs" >/dev/null || { echo "$morse_hosts_file failed morse-hosts-pins-v1 schema check" >&2; exit 1; }

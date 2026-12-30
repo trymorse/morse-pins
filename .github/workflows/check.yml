@@ -523,10 +523,26 @@ jobs:
             "model_digests": ["$mh_model"]
           }
           EOF
+          cat >"$mh_fixtures/v3.json" <<EOF
+          {
+            "schema_version": 3,
+            "test_values": true,
+            "min_gpus": 2,
+            "images": [
+              {"platform": "tdx", "name": "tdx-image", "mrtd": "$mh_mrtd", "rtmr1": "$mh_rtmr1", "rtmr2": "$mh_rtmr2"},
+              {"platform": "snp", "name": "snp-image", "measurement": "$mh_mrtd", "report_data": "caller"},
+              {"platform": "snp", "name": "snp-registers", "measurement": "$mh_rtmr1", "report_data": "snp-kmr-v1"}
+            ],
+            "launch_files": [{"name": "modelhost-test-2026-12-29", "content": "$mh_workload"}],
+            "boot_digests": ["$mh_boot"],
+            "model_digests": ["$mh_model"]
+          }
+          EOF
           mh_v1_hash=$(printf '%s' '{"boot_digests":["'"$mh_boot"'"],"images":[{"mrtd":"'"$mh_mrtd"'","name":"confos-gpu-b300-test-2026-12-29","rtmr1":"'"$mh_rtmr1"'","rtmr2":"'"$mh_rtmr2"'"}],"min_gpus":2,"model_digests":["'"$mh_model"'"],"schema_version":1,"test_values":true}' | sha256sum | cut -c1-64)
           mh_v2_one_line_hash=$(printf '%s' '{"boot_digests":["'"$mh_boot"'"],"images":[{"mrtd":"'"$mh_mrtd"'","name":"confos-gpu-b300-test-2026-12-29","rtmr1":"'"$mh_rtmr1"'","rtmr2":"'"$mh_rtmr2"'"}],"launch_files":[{"content":"'"$mh_workload"'","name":"modelhost-test-2026-12-29"}],"min_gpus":2,"model_digests":["'"$mh_model"'"],"schema_version":2,"test_values":true}' | sha256sum | cut -c1-64)
           mh_v2_single_hash=$(printf '%s' '{"boot_digests":["'"$mh_boot"'"],"images":[{"mrtd":"'"$mh_mrtd"'","name":"confos-gpu-b300-test-2026-12-29","rtmr1":"'"$mh_rtmr1"'","rtmr2":"'"$mh_rtmr2"'"}],"launch_files":[{"content":"'"$mh_workload"'\n","name":"modelhost-test-2026-12-29"}],"min_gpus":2,"model_digests":["'"$mh_model"'"],"schema_version":2,"test_values":true}' | sha256sum | cut -c1-64)
           mh_v2_multi_hash=$(printf '%s' '{"boot_digests":["'"$mh_boot"'"],"images":[{"mrtd":"'"$mh_mrtd"'","name":"confos-gpu-b300-test-2026-12-29","rtmr1":"'"$mh_rtmr1"'","rtmr2":"'"$mh_rtmr2"'"}],"launch_files":[{"content":"'"$mh_workload"'\n'"$mh_udk"'\n","name":"modelhost-multiline-2026-12-30"}],"min_gpus":2,"model_digests":["'"$mh_model"'"],"schema_version":2,"test_values":true}' | sha256sum | cut -c1-64)
+          mh_v3_hash=$(printf '%s' '{"boot_digests":["'"$mh_boot"'"],"images":[{"mrtd":"'"$mh_mrtd"'","name":"tdx-image","platform":"tdx","rtmr1":"'"$mh_rtmr1"'","rtmr2":"'"$mh_rtmr2"'"},{"measurement":"'"$mh_mrtd"'","name":"snp-image","platform":"snp","report_data":"caller"},{"measurement":"'"$mh_rtmr1"'","name":"snp-registers","platform":"snp","report_data":"snp-kmr-v1"}],"launch_files":[{"content":"'"$mh_workload"'","name":"modelhost-test-2026-12-29"}],"min_gpus":2,"model_digests":["'"$mh_model"'"],"schema_version":3,"test_values":true}' | sha256sum | cut -c1-64)
           mh_assets="dev.statement.json morse-hosts.statement.json prod.statement.json vendor-v5.statement.json vendor-v6.statement.json vendor-v7.statement.json vendor.statement.json"
           accepts_morse_hosts() {
             local why=$1 file=$2 want_hash=$3 dir commit
@@ -550,6 +566,7 @@ jobs:
           accepts_morse_hosts "schema_version 2 single-line with trailing newline" "$mh_fixtures/v2-single.json" "$mh_v2_single_hash"
           accepts_morse_hosts "schema_version 2 single-line with u000a escape" "$mh_fixtures/v2-single-u000a.json" "$mh_v2_single_hash"
           accepts_morse_hosts "schema_version 2 multi-line launch_files content" "$mh_fixtures/v2-multi.json" "$mh_v2_multi_hash"
+          accepts_morse_hosts "schema_version 3 with tagged tdx and snp images" "$mh_fixtures/v3.json" "$mh_v3_hash"
           if [ "$mh_v2_single_hash" != "8d5ae2347db2fb47cdaec28fa623af74bf735ee86c089865e25f2966f5351991" ]; then
             echo "FAIL: v2 single-line canonical hash drifted: $mh_v2_single_hash"; failed=1
           fi
@@ -562,7 +579,12 @@ jobs:
           refuses_with "morse_hosts_pins.json v2 has empty launch_files" "jq '.launch_files = []' '$mh_fixtures/v2-single.json' >morse_hosts_pins.json" "morse_hosts_pins.json failed morse-hosts-pins-v1 schema check"
           refuses_with "morse_hosts_pins.json v2 has empty launch_files content" "jq '.launch_files[0].content = \"\"' '$mh_fixtures/v2-single.json' >morse_hosts_pins.json" "morse_hosts_pins.json failed morse-hosts-pins-v1 schema check"
           refuses_with "morse_hosts_pins.json v2 has empty launch_files name" "jq '.launch_files[0].name = \"\"' '$mh_fixtures/v2-single.json' >morse_hosts_pins.json" "morse_hosts_pins.json failed morse-hosts-pins-v1 schema check"
-          refuses_with "morse_hosts_pins.json has unsupported schema_version" "jq '.schema_version = 3' '$mh_fixtures/v2-single.json' >morse_hosts_pins.json" "morse_hosts_pins.json failed morse-hosts-pins-v1 schema check"
+          refuses_with "morse_hosts_pins.json has unsupported schema_version" "jq '.schema_version = 4' '$mh_fixtures/v3.json' >morse_hosts_pins.json" "morse_hosts_pins.json failed morse-hosts-pins-v1 schema check"
+          refuses_with "morse_hosts_pins.json v3 has an image without a platform" "jq '.schema_version = 3' '$mh_fixtures/v2-single.json' >morse_hosts_pins.json" "morse_hosts_pins.json failed morse-hosts-pins-v1 schema check"
+          refuses_with "morse_hosts_pins.json v3 has an image with another platform" "jq '.images[1].platform = \"sev\"' '$mh_fixtures/v3.json' >morse_hosts_pins.json" "morse_hosts_pins.json failed morse-hosts-pins-v1 schema check"
+          refuses_with "morse_hosts_pins.json v3 has an snp image without report_data" "jq 'del(.images[1].report_data)' '$mh_fixtures/v3.json' >morse_hosts_pins.json" "morse_hosts_pins.json failed morse-hosts-pins-v1 schema check"
+          refuses_with "morse_hosts_pins.json v3 has an snp image with a tdx register" "jq '.images[1].mrtd = .images[0].mrtd' '$mh_fixtures/v3.json' >morse_hosts_pins.json" "morse_hosts_pins.json failed morse-hosts-pins-v1 schema check"
+          refuses_with "morse_hosts_pins.json v3 has an snp image with a short measurement" "jq '.images[1].measurement |= .[2:]' '$mh_fixtures/v3.json' >morse_hosts_pins.json" "morse_hosts_pins.json failed morse-hosts-pins-v1 schema check"
           refuses_with "morse_hosts_pins.json has mrtd with a trailing newline" "jq '.images[0].mrtd += \"\n\"' '$mh_fixtures/v2-single.json' >morse_hosts_pins.json" "morse_hosts_pins.json failed morse-hosts-pins-v1 schema check"
           refuses_with "morse_hosts_pins.json has boot_digests with a trailing newline" "jq '.boot_digests[0] += \"\n\"' '$mh_fixtures/v2-single.json' >morse_hosts_pins.json" "morse_hosts_pins.json failed morse-hosts-pins-v1 schema check"
           refuses_with "morse_hosts_pins.json has model_digests with a leading newline line" "jq '.model_digests[0] = \"bad\n\" + .model_digests[0]' '$mh_fixtures/v2-single.json' >morse_hosts_pins.json" "morse_hosts_pins.json failed morse-hosts-pins-v1 schema check"
