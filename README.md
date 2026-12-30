@@ -24,7 +24,7 @@ A bot makes each commit when Morse's private pins change. Its message says what 
 | `composes/<compose_hash>` | The measured `app_compose` of each pinned Phala gateway release, named by its sha256. |
 | `pods/<environment>/pods.json` | The Ultra pods that fill the pod slots an enclave image's routes declare, for `dev` and for `prod`. Present only for an environment that has a pod list. The second signer below signs each as a `morse-pods-v1` statement. |
 | `desktop-releases.json` | Morse's desktop app releases: one record per `desktop-vX.Y.Z` tag, with the source commit and the sha256 of each package. Records are only added. A release can be revoked, which replaces its record with `{"status": "revoked"}` for good, but never changed. Present once Morse has released a desktop app. The second signer below signs the newest 64 versions as a `morse-desktop-releases-v1` statement. |
-| `morse_hosts_pins.json` | Boot measurements and boot and model digests for Morse's own confidential GPU hosts. The second signer below signs it as a `morse-hosts-pins-v1` statement. |
+| `morse_hosts_pins.json` | Boot measurements, launch files, and boot and model digests for Morse's own confidential GPU hosts. The second signer below signs it as a `morse-hosts-pins-v1` statement. |
 
 ## Signed releases
 
