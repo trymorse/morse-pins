@@ -42,9 +42,15 @@ for environment in $(jq -r 'map(.environment) | unique[]' enclave_pins.json); do
        pins_commit: $commit, time: $time, images: .}' enclave_pins.json >"$RUNNER_TEMP/signed/$environment.statement.json"
 done
 jcs() {
+  local allow_newline=0
+  if [ "${1:-}" = --allow-newline ]; then
+    allow_newline=1
+    shift
+  fi
   python3 -I -c '
 import json, re, sys
 path = sys.argv[1]
+disallowed = "[\x00-\x09\x0b-\x1f\x7f]" if sys.argv[2] == "1" else "[\x00-\x1f\x7f]"
 def refuse(why):
     sys.exit(f"{path} {why}")
 def number(token):
@@ -68,7 +74,7 @@ def check(value, depth):
         for child in value.values() if isinstance(value, dict) else value:
             check(child, depth + 1)
     elif isinstance(value, str):
-        if re.search("[\x00-\x1f\x7f]", value):
+        if re.search(disallowed, value):
             refuse("holds a string with a control character")
         if re.search("[\ud800-\udfff]", value):
             refuse("holds a string with a lone surrogate")
@@ -85,7 +91,7 @@ except RecursionError:
 if not isinstance(document, dict):
     refuse("is not a JSON object")
 check(document, 1)
-' "$1"
+' "$1" "$allow_newline"
   jq -jcS . "$1" >"$RUNNER_TEMP/jcs"
 }
 : >"$RUNNER_TEMP/hashes"
@@ -156,14 +162,14 @@ if [ -e "$morse_hosts_file" ] || [ -L "$morse_hosts_file" ] || [ -n "$(git ls-tr
     { echo "$morse_hosts_file is not the regular file at $COMMIT" >&2; exit 1; }
   size=$(wc -c <"$morse_hosts_file")
   [ "$size" -ge 1 ] && [ "$size" -le "$morse_hosts_max" ] || { echo "$morse_hosts_file is $size bytes, not 1 to $morse_hosts_max" >&2; exit 1; }
-  jcs "$morse_hosts_file"
+  jcs --allow-newline "$morse_hosts_file"
   jq -e '
     (.schema_version == 1 or (.schema_version == 2
       and (.launch_files | type == "array" and length > 0 and all(.[]; ([.name, .content] | all(.[]; type == "string" and length > 0))))))
     and (.min_gpus | type == "number" and . >= 1)
-    and (.images | type == "array" and length > 0 and all(.[]; (.name | type == "string" and length > 0) and ([.mrtd, .rtmr1, .rtmr2] | all(.[]; type == "string" and test("^[0-9a-f]{96}$")))))
-    and (.boot_digests | type == "array" and length > 0 and all(.[]; type == "string" and test("^[0-9a-f]{64}$")))
-    and (.model_digests | type == "array" and length > 0 and all(.[]; type == "string" and test("^[0-9a-f]{64}$")))
+    and (.images | type == "array" and length > 0 and all(.[]; (.name | type == "string" and length > 0) and ([.mrtd, .rtmr1, .rtmr2] | all(.[]; type == "string" and length == 96 and test("^[0-9a-f]{96}$")))))
+    and (.boot_digests | type == "array" and length > 0 and all(.[]; type == "string" and length == 64 and test("^[0-9a-f]{64}$")))
+    and (.model_digests | type == "array" and length > 0 and all(.[]; type == "string" and length == 64 and test("^[0-9a-f]{64}$")))
   ' "$RUNNER_TEMP/jcs" >/dev/null || { echo "$morse_hosts_file failed morse-hosts-pins-v1 schema check" >&2; exit 1; }
   hash=$(sha256sum "$RUNNER_TEMP/jcs" | cut -c1-64)
   jq -jcSn --arg hash "$hash" --argjson sequence "$SEQUENCE" --arg commit "$COMMIT" --arg time "$TIME" '

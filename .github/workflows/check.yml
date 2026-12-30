@@ -459,6 +459,177 @@ jobs:
           refuses_with "a pods.json is not JSON" "mkdir -p pods/prod && echo '{' >pods/prod/pods.json" "pods/prod/pods.json is not one JSON document"
           refuses_with "a pods.json is an array" "mkdir -p pods/prod && echo '[]' >pods/prod/pods.json" "pods/prod/pods.json is not a JSON object"
 
+          mh_mrtd=$(hex a)
+          mh_rtmr1=$(hex b)
+          mh_rtmr2=$(hex c)
+          mh_boot=$(printf '1%.0s' {1..64})
+          mh_model=$(printf '2%.0s' {1..64})
+          mh_img=$(printf 'ab%.0s' {1..32})
+          mh_workload='# confos-oci-workload/v1 {\"image\":\"ghcr.io/watermark-labs/morse-ultra@sha256:'"$mh_img"'\",\"command\":[\"modelhost\",\"-attested\"]}'
+          mh_udk='# confos-user-data-key/v1 {\"kty\":\"OKP\"}'
+          mh_fixtures=$RUNNER_TEMP/morse-hosts
+          mkdir "$mh_fixtures"
+          cat >"$mh_fixtures/v1.json" <<EOF
+          {
+            "schema_version": 1,
+            "test_values": true,
+            "min_gpus": 2,
+            "images": [{"name": "confos-gpu-b300-test-2026-12-29", "mrtd": "$mh_mrtd", "rtmr1": "$mh_rtmr1", "rtmr2": "$mh_rtmr2"}],
+            "boot_digests": ["$mh_boot"],
+            "model_digests": ["$mh_model"]
+          }
+          EOF
+          cat >"$mh_fixtures/v2-one-line.json" <<EOF
+          {
+            "schema_version": 2,
+            "test_values": true,
+            "min_gpus": 2,
+            "images": [{"name": "confos-gpu-b300-test-2026-12-29", "mrtd": "$mh_mrtd", "rtmr1": "$mh_rtmr1", "rtmr2": "$mh_rtmr2"}],
+            "launch_files": [{"name": "modelhost-test-2026-12-29", "content": "$mh_workload"}],
+            "boot_digests": ["$mh_boot"],
+            "model_digests": ["$mh_model"]
+          }
+          EOF
+          cat >"$mh_fixtures/v2-single.json" <<EOF
+          {
+            "schema_version": 2,
+            "test_values": true,
+            "min_gpus": 2,
+            "images": [{"name": "confos-gpu-b300-test-2026-12-29", "mrtd": "$mh_mrtd", "rtmr1": "$mh_rtmr1", "rtmr2": "$mh_rtmr2"}],
+            "launch_files": [{"name": "modelhost-test-2026-12-29", "content": "$mh_workload\n"}],
+            "boot_digests": ["$mh_boot"],
+            "model_digests": ["$mh_model"]
+          }
+          EOF
+          cat >"$mh_fixtures/v2-single-u000a.json" <<EOF
+          {
+            "schema_version": 2,
+            "test_values": true,
+            "min_gpus": 2,
+            "images": [{"name": "confos-gpu-b300-test-2026-12-29", "mrtd": "$mh_mrtd", "rtmr1": "$mh_rtmr1", "rtmr2": "$mh_rtmr2"}],
+            "launch_files": [{"name": "modelhost-test-2026-12-29", "content": "$mh_workload\u000a"}],
+            "boot_digests": ["$mh_boot"],
+            "model_digests": ["$mh_model"]
+          }
+          EOF
+          cat >"$mh_fixtures/v2-multi.json" <<EOF
+          {
+            "schema_version": 2,
+            "test_values": true,
+            "min_gpus": 2,
+            "images": [{"name": "confos-gpu-b300-test-2026-12-29", "mrtd": "$mh_mrtd", "rtmr1": "$mh_rtmr1", "rtmr2": "$mh_rtmr2"}],
+            "launch_files": [{"name": "modelhost-multiline-2026-12-30", "content": "$mh_workload\n$mh_udk\n"}],
+            "boot_digests": ["$mh_boot"],
+            "model_digests": ["$mh_model"]
+          }
+          EOF
+          mh_v1_hash=$(printf '%s' '{"boot_digests":["'"$mh_boot"'"],"images":[{"mrtd":"'"$mh_mrtd"'","name":"confos-gpu-b300-test-2026-12-29","rtmr1":"'"$mh_rtmr1"'","rtmr2":"'"$mh_rtmr2"'"}],"min_gpus":2,"model_digests":["'"$mh_model"'"],"schema_version":1,"test_values":true}' | sha256sum | cut -c1-64)
+          mh_v2_one_line_hash=$(printf '%s' '{"boot_digests":["'"$mh_boot"'"],"images":[{"mrtd":"'"$mh_mrtd"'","name":"confos-gpu-b300-test-2026-12-29","rtmr1":"'"$mh_rtmr1"'","rtmr2":"'"$mh_rtmr2"'"}],"launch_files":[{"content":"'"$mh_workload"'","name":"modelhost-test-2026-12-29"}],"min_gpus":2,"model_digests":["'"$mh_model"'"],"schema_version":2,"test_values":true}' | sha256sum | cut -c1-64)
+          mh_v2_single_hash=$(printf '%s' '{"boot_digests":["'"$mh_boot"'"],"images":[{"mrtd":"'"$mh_mrtd"'","name":"confos-gpu-b300-test-2026-12-29","rtmr1":"'"$mh_rtmr1"'","rtmr2":"'"$mh_rtmr2"'"}],"launch_files":[{"content":"'"$mh_workload"'\n","name":"modelhost-test-2026-12-29"}],"min_gpus":2,"model_digests":["'"$mh_model"'"],"schema_version":2,"test_values":true}' | sha256sum | cut -c1-64)
+          mh_v2_multi_hash=$(printf '%s' '{"boot_digests":["'"$mh_boot"'"],"images":[{"mrtd":"'"$mh_mrtd"'","name":"confos-gpu-b300-test-2026-12-29","rtmr1":"'"$mh_rtmr1"'","rtmr2":"'"$mh_rtmr2"'"}],"launch_files":[{"content":"'"$mh_workload"'\n'"$mh_udk"'\n","name":"modelhost-multiline-2026-12-30"}],"min_gpus":2,"model_digests":["'"$mh_model"'"],"schema_version":2,"test_values":true}' | sha256sum | cut -c1-64)
+          mh_assets="dev.statement.json morse-hosts.statement.json prod.statement.json vendor-v5.statement.json vendor-v6.statement.json vendor-v7.statement.json vendor.statement.json"
+          accepts_morse_hosts() {
+            local why=$1 file=$2 want_hash=$3 dir commit
+            dir=$(pins_with "cp '$file' morse_hosts_pins.json")
+            commit=$(git -C "$dir/repo" rev-parse HEAD)
+            if ! statements "$dir" 101 2026-11-03T04:17:00Z; then
+              echo "FAIL: morse_hosts_pins.json ($why) is refused"; failed=1
+              return
+            fi
+            if [ "$(cd "$dir/signed" && echo *)" != "$mh_assets" ]; then
+              echo "FAIL: the files written with morse_hosts_pins.json ($why) are $(cd "$dir/signed" && echo *), not $mh_assets"; failed=1
+            fi
+            printf '{"files":{"morse_hosts_pins.json":"%s"},"pins_commit":"%s","sequence":101,"time":"2026-11-03T04:17:00Z","type":"morse-hosts-pins-v1"}' \
+              "$want_hash" "$commit" >"$dir/morse-hosts.want"
+            if ! cmp "$dir/morse-hosts.want" "$dir/signed/morse-hosts.statement.json"; then
+              echo "FAIL: the morse-hosts statement ($why) is not these bytes:"; cat "$dir/morse-hosts.want"; echo; failed=1
+            fi
+          }
+          accepts_morse_hosts "schema_version 1" "$mh_fixtures/v1.json" "$mh_v1_hash"
+          accepts_morse_hosts "schema_version 2 single-line without newline" "$mh_fixtures/v2-one-line.json" "$mh_v2_one_line_hash"
+          accepts_morse_hosts "schema_version 2 single-line with trailing newline" "$mh_fixtures/v2-single.json" "$mh_v2_single_hash"
+          accepts_morse_hosts "schema_version 2 single-line with u000a escape" "$mh_fixtures/v2-single-u000a.json" "$mh_v2_single_hash"
+          accepts_morse_hosts "schema_version 2 multi-line launch_files content" "$mh_fixtures/v2-multi.json" "$mh_v2_multi_hash"
+          if [ "$mh_v2_single_hash" != "8d5ae2347db2fb47cdaec28fa623af74bf735ee86c089865e25f2966f5351991" ]; then
+            echo "FAIL: v2 single-line canonical hash drifted: $mh_v2_single_hash"; failed=1
+          fi
+          refuses_with "morse_hosts_pins.json is empty" ": >morse_hosts_pins.json" "morse_hosts_pins.json is 0 bytes"
+          refuses_with "morse_hosts_pins.json is over 262144 bytes" "{ printf '{\"pad\":\"'; printf %0262135d 0 | tr 0 a; printf '\"}'; } >morse_hosts_pins.json" "morse_hosts_pins.json is 262145 bytes"
+          refuses_with "morse_hosts_pins.json is a symlink" "cp '$mh_fixtures/v2-single.json' hosts.json && ln -s hosts.json morse_hosts_pins.json" "morse_hosts_pins.json is not a regular file"
+          refuses_with "morse_hosts_pins.json differs from the signed commit's" "cp '$mh_fixtures/v2-single.json' morse_hosts_pins.json" "morse_hosts_pins.json is not the regular file at" "printf ' ' >>morse_hosts_pins.json"
+          refuses_with "morse_hosts_pins.json is not in the signed commit" true "morse_hosts_pins.json is not the regular file at" "cp '$mh_fixtures/v2-single.json' morse_hosts_pins.json"
+          refuses_with "morse_hosts_pins.json v2 has no launch_files" "jq 'del(.launch_files)' '$mh_fixtures/v2-single.json' >morse_hosts_pins.json" "morse_hosts_pins.json failed morse-hosts-pins-v1 schema check"
+          refuses_with "morse_hosts_pins.json v2 has empty launch_files" "jq '.launch_files = []' '$mh_fixtures/v2-single.json' >morse_hosts_pins.json" "morse_hosts_pins.json failed morse-hosts-pins-v1 schema check"
+          refuses_with "morse_hosts_pins.json v2 has empty launch_files content" "jq '.launch_files[0].content = \"\"' '$mh_fixtures/v2-single.json' >morse_hosts_pins.json" "morse_hosts_pins.json failed morse-hosts-pins-v1 schema check"
+          refuses_with "morse_hosts_pins.json v2 has empty launch_files name" "jq '.launch_files[0].name = \"\"' '$mh_fixtures/v2-single.json' >morse_hosts_pins.json" "morse_hosts_pins.json failed morse-hosts-pins-v1 schema check"
+          refuses_with "morse_hosts_pins.json has unsupported schema_version" "jq '.schema_version = 3' '$mh_fixtures/v2-single.json' >morse_hosts_pins.json" "morse_hosts_pins.json failed morse-hosts-pins-v1 schema check"
+          refuses_with "morse_hosts_pins.json has mrtd with a trailing newline" "jq '.images[0].mrtd += \"\n\"' '$mh_fixtures/v2-single.json' >morse_hosts_pins.json" "morse_hosts_pins.json failed morse-hosts-pins-v1 schema check"
+          refuses_with "morse_hosts_pins.json has boot_digests with a trailing newline" "jq '.boot_digests[0] += \"\n\"' '$mh_fixtures/v2-single.json' >morse_hosts_pins.json" "morse_hosts_pins.json failed morse-hosts-pins-v1 schema check"
+          refuses_with "morse_hosts_pins.json has model_digests with a leading newline line" "jq '.model_digests[0] = \"bad\n\" + .model_digests[0]' '$mh_fixtures/v2-single.json' >morse_hosts_pins.json" "morse_hosts_pins.json failed morse-hosts-pins-v1 schema check"
+          refuses_with "morse_hosts_pins.json lists a key twice" "printf '{\"schema_version\":2,\"schema_version\":2}' >morse_hosts_pins.json" "morse_hosts_pins.json lists the key 'schema_version' twice"
+          refuses_with "morse_hosts_pins.json holds an unescaped literal newline in a string" "printf '{\"a\":\"line1\nline2\"}' >morse_hosts_pins.json" "morse_hosts_pins.json is not one JSON document"
+
+          ctrl_dir=$(pins_dir . "$pins")
+          for code in $(seq 0 31) 127; do
+            esc=$(printf '\\u%04x' "$code")
+            printf '{"schema_version":2,"test_values":true,"min_gpus":2,"images":[{"name":"confos-gpu-b300-test-2026-12-29","mrtd":"%s","rtmr1":"%s","rtmr2":"%s"}],"launch_files":[{"name":"modelhost-test-2026-12-29","content":"%s%s"}],"boot_digests":["%s"],"model_digests":["%s"]}\n' \
+              "$mh_mrtd" "$mh_rtmr1" "$mh_rtmr2" "$mh_workload" "$esc" "$mh_boot" "$mh_model" >"$ctrl_dir/repo/morse_hosts_pins.json"
+            git -C "$ctrl_dir/repo" add morse_hosts_pins.json
+            git -C "$ctrl_dir/repo" commit -q --amend --no-edit
+            rm -rf "$ctrl_dir/signed"
+            if [ "$code" -eq 10 ]; then
+              if ! err=$(statements "$ctrl_dir" 101 2026-11-03T04:17:00Z 2>&1 >/dev/null); then
+                echo "FAIL: morse_hosts_pins.json refused U+000A in launch_files content: $err"; failed=1
+              fi
+            else
+              if err=$(statements "$ctrl_dir" 101 2026-11-03T04:17:00Z 2>&1 >/dev/null); then
+                echo "FAIL: morse_hosts_pins.json accepted control character $esc in string value"; failed=1
+              elif [[ $err != *"morse_hosts_pins.json holds a string with a control character"* ]]; then
+                echo "FAIL: morse_hosts_pins.json with $esc did not report control character: $err"; failed=1
+              fi
+            fi
+          done
+          for code in $(seq 0 31) 127; do
+            esc=$(printf '\\u%04x' "$code")
+            printf '{"k%s":1}' "$esc" >"$ctrl_dir/repo/morse_hosts_pins.json"
+            git -C "$ctrl_dir/repo" add morse_hosts_pins.json
+            git -C "$ctrl_dir/repo" commit -q --amend --no-edit
+            rm -rf "$ctrl_dir/signed"
+            if err=$(statements "$ctrl_dir" 101 2026-11-03T04:17:00Z 2>&1 >/dev/null); then
+              echo "FAIL: morse_hosts_pins.json accepted control character $esc in object key"; failed=1
+            elif [[ $err != *"which is not printable ASCII"* ]]; then
+              echo "FAIL: morse_hosts_pins.json key with $esc did not report non-printable ASCII: $err"; failed=1
+            fi
+          done
+          rm -f "$ctrl_dir/repo/morse_hosts_pins.json"
+          git -C "$ctrl_dir/repo" rm -q --ignore-unmatch morse_hosts_pins.json
+          mkdir -p "$ctrl_dir/repo/pods/prod"
+          for code in $(seq 0 31) 127; do
+            esc=$(printf '\\u%04x' "$code")
+            printf '{"pods":[{"endpoint":"u%s"}]}' "$esc" >"$ctrl_dir/repo/pods/prod/pods.json"
+            git -C "$ctrl_dir/repo" add pods/prod/pods.json
+            git -C "$ctrl_dir/repo" commit -q --amend --no-edit
+            rm -rf "$ctrl_dir/signed"
+            if err=$(statements "$ctrl_dir" 101 2026-11-03T04:17:00Z 2>&1 >/dev/null); then
+              echo "FAIL: pods/prod/pods.json accepted control character $esc in string value"; failed=1
+            elif [[ $err != *"pods/prod/pods.json holds a string with a control character"* ]]; then
+              echo "FAIL: pods/prod/pods.json with $esc did not report control character: $err"; failed=1
+            fi
+          done
+          git -C "$ctrl_dir/repo" rm -q pods/prod/pods.json
+          for code in $(seq 0 31) 127; do
+            esc=$(printf '\\u%04x' "$code")
+            printf '{"version":1,"identity":"p%s"}' "$esc" >"$ctrl_dir/repo/phala_pins.json"
+            git -C "$ctrl_dir/repo" add phala_pins.json
+            git -C "$ctrl_dir/repo" commit -q --amend --no-edit
+            rm -rf "$ctrl_dir/signed"
+            if err=$(statements "$ctrl_dir" 101 2026-11-03T04:17:00Z 2>&1 >/dev/null); then
+              echo "FAIL: phala_pins.json accepted control character $esc in string value"; failed=1
+            elif [[ $err != *"phala_pins.json holds a string with a control character"* ]]; then
+              echo "FAIL: phala_pins.json with $esc did not report control character: $err"; failed=1
+            fi
+          done
+
           refuses() {
             local dir
             dir=$(pins_dir "$2" "$pins")
