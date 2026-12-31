@@ -22,50 +22,57 @@ A bot makes each commit when Morse's private pins change. Its message says what 
 | `v6/phala_server_images.json` | The dstack OS images a Phala model server may boot: `version` 1 and `images`, each with a `name` and its 64-hex `os_image_hash`. |
 | `v7/phala_server_images.json` | The dstack OS images a Phala model server may boot, with the Intel TDX boot registers each one measures: `version` 2 and `images`, each with a `name`, its 64-hex `os_image_hash`, and its 96-hex `mrtd`, `rtmr0`, `rtmr1` and `rtmr2`. An image has one entry per virtual machine shape, since `rtmr0` differs by shape. |
 | `composes/<compose_hash>` | The measured `app_compose` of each pinned Phala gateway release, named by its sha256. |
-| `pods/<environment>/pods.json` | The Ultra pods that fill the pod slots an enclave image's routes declare, for `dev` and for `prod`. Present only for an environment that has a pod list. The second signer below signs each as a `morse-pods-v1` statement. |
-| `desktop-releases.json` | Morse's desktop app releases: one record per `desktop-vX.Y.Z` tag, with the source commit and the sha256 of each package. Records are only added. A release can be revoked, which replaces its record with `{"status": "revoked"}` for good, but never changed. Present once Morse has released a desktop app. The second signer below signs the newest 64 versions as a `morse-desktop-releases-v1` statement. |
-| `morse_hosts_pins.json` | Boot measurements, launch files, and boot and model digests for Morse's own confidential GPU hosts. The second signer below signs it as a `morse-hosts-pins-v1` statement. |
+| `pods/<environment>/pods.json` | The Ultra pods that fill the pod slots an enclave image's routes declare, for `dev` and for `prod`. Present only for an environment that has a pod list. [This repository's signer](#signed-statements) signs each as a `morse-pods-v1` statement. |
+| `desktop-releases.json` | Morse's desktop app releases: one record per `desktop-vX.Y.Z` tag, with the source commit and the sha256 of each package. Records are only added. A release can be revoked, which replaces its record with `{"status": "revoked"}` for good, but never changed. Present once Morse has released a desktop app. [This repository's signer](#signed-statements) signs the newest 64 versions as a `morse-desktop-releases-v1` statement. |
+| `morse_hosts_pins.json` | Boot measurements, launch files, and boot and model digests for Morse's own confidential GPU hosts. [This repository's signer](#signed-statements) signs it as a `morse-hosts-pins-v1` statement. |
+
+## Signed statements
+
+A signer runs in this repository, with the identity `https://github.com/trymorse/morse-pins/.github/workflows/sign.yml@refs/heads/main`. Morse's apps, `@askmorse/verify` and Morse's enclave trust this signer. Its workflow is public, so anyone can read what it signs. It signs with [Sigstore](https://www.sigstore.dev) keyless signing, logs to Rekor v2, and commits to the `statements/images` branch, with one directory per statement:
+
+| Directory | What it holds |
+|---|---|
+| `dev/`, `prod/` | A `morse-enclave-pins-v1` statement per environment, listing that environment's images of `enclave_pins.json` |
+| `vendor/` | A `morse-vendor-pins-v1` statement: the sha256 of the RFC 8785 (JCS) bytes of `phala_pins.json`, `near_pins.json`, `tinfoil_pins.json` and `phala_model_pins.json`, under `files`, keyed by `v4/<file>` |
+| `vendor-v5/` | A `morse-vendor-pins-v5` statement hashing the same vendor pins files as `vendor/`, except that it hashes `v5/phala_pins.json` in place of `phala_pins.json`, keyed by that path |
+
+Each directory holds `<sequence>-<time>.statement.json`, its `<sequence>-<time>.sigstore.json` bundle, and `index.json`, which lists the statements newest first. Every statement names three values. `pins_commit` is the commit of this repository's `main` that was signed. `sequence` is the number of commits on `main` up to that commit, so it only grows. `time` is when the statement was written.
+
+Morse's enclave hands its task keys only to an image that such a statement lists. The enclave and Morse's apps take newer vendor pins only from such a statement. The apps also refuse a statement whose `sequence` is below the one they last accepted, and one signed more than 7 days ago.
+
+To check the newest vendor statement the apps read, and the files it hashes:
+
+```bash
+raw=https://raw.githubusercontent.com/trymorse/morse-pins
+tip=$(git ls-remote https://github.com/trymorse/morse-pins refs/heads/statements/images | cut -f1)
+name=$(curl -fsS "$raw/$tip/vendor-v5/index.json" | jq -r '.[0].statement | rtrimstr(".statement.json")')
+curl -fsSo vendor.statement.json "$raw/$tip/$name.statement.json"
+curl -fsSo vendor.sigstore.json "$raw/$tip/$name.sigstore.json"
+commit=$(jq -r .pins_commit vendor.statement.json)
+cosign verify-blob --bundle vendor.sigstore.json \
+  --certificate-identity https://github.com/trymorse/morse-pins/.github/workflows/sign.yml@refs/heads/main \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+  --certificate-github-workflow-sha "$commit" \
+  vendor.statement.json
+jq -r '.files | to_entries[] | "\(.value) \(.key)"' vendor.statement.json |
+  while read -r sum key; do
+    [ "$(curl -fsS "$raw/$commit/${key#v4/}" | jq -jcS . | sha256sum | cut -c1-64)" = "$sum" ] && echo "$key matches" || echo "$key DIFFERS"
+  done
+```
 
 ## Signed releases
 
-Each release of this repository, tagged `signed-<sequence>-<time>`, carries statements that Morse signed with [Sigstore](https://www.sigstore.dev) keyless signing, each with its bundle, and the vendor pins files the statements hash. Morse's apps fetch the newest release to take new pins without an app update, and accept it only when it passes the checks below.
+Each release of this repository, tagged `signed-<sequence>-<time>`, carries statements signed by a second identity, `https://github.com/Watermark-Labs/pins/.github/workflows/sign.yml@refs/heads/main`, each with its Sigstore bundle, and the vendor pins files the statements hash. Morse's current apps and enclave do not take pins from a release and do not accept this identity; only older enclave images, since revoked, did. The identity names a workflow in Morse's private pins repository. Match it as a string, because the page it names does not open for the public.
 
 | Asset | What it holds |
 |---|---|
-| `vendor.statement.json` | A `morse-vendor-pins-v1` statement: the sha256 of the RFC 8785 (JCS) bytes of `phala_pins.json`, `near_pins.json`, `tinfoil_pins.json` and `phala_model_pins.json`, under `files`, keyed by their path in Morse's private pins repository, `v4/<file>` |
+| `vendor.statement.json` | A `morse-vendor-pins-v1` statement, as in `vendor/` above |
 | `formats.statement.json` | A `morse-format-rules-v1` statement: the sha256 of the RFC 8785 (JCS) bytes of `format_rules.json`, under `files`, keyed by `v4/format_rules.json` |
 | `dev.statement.json`, `prod.statement.json` | A `morse-enclave-pins-v1` statement per environment: the enclave images of `enclave_pins.json` for that environment |
 | `<name>.sigstore.json` | The Sigstore bundle that signs `<name>.statement.json` |
 | `phala_pins.json`, `near_pins.json`, `tinfoil_pins.json`, `phala_model_pins.json`, `format_rules.json` | The files `vendor.statement.json` and `formats.statement.json` hash, byte for byte as the release's `main` commit holds them |
 
-Every statement names three values. `pins_commit` is the commit of the private pins repository that Morse wrote it from. `sequence` is the number of commits on that repository's `main` up to that commit, so it only grows. `time` is when Morse wrote it. To check the vendor statement:
-
-```bash
-gh release download --repo trymorse/morse-pins --pattern 'vendor.*' --pattern '*_pins.json'
-cosign verify-blob --bundle vendor.sigstore.json \
-  --certificate-identity https://github.com/Watermark-Labs/pins/.github/workflows/sign.yml@refs/heads/main \
-  --certificate-oidc-issuer https://token.actions.githubusercontent.com \
-  --certificate-github-workflow-sha "$(jq -r .pins_commit vendor.statement.json)" \
-  vendor.statement.json
-jq -r '.files | to_entries[] | "\(.value) \(.key | sub("^v4/"; ""))"' vendor.statement.json |
-  while read -r sum file; do
-    [ "$(jq -jcS . "$file" | sha256sum | cut -c1-64)" = "$sum" ] && echo "$file matches" || echo "$file DIFFERS"
-  done
-```
-
-The apps accept only this identity on a release, `https://github.com/Watermark-Labs/pins/.github/workflows/sign.yml@refs/heads/main`. It names a workflow in Morse's private pins repository. Match it as a string, because the page it names does not open for the public. The `--certificate-github-workflow-sha` line checks that the statement names the commit it was signed at. The apps also refuse a statement whose `sequence` is below the one they last accepted, and one whose Rekor entry is older than they allow.
-
-### The second signer
-
-A second signer runs in this repository, with the identity `https://github.com/trymorse/morse-pins/.github/workflows/sign.yml@refs/heads/main`. Its workflow is public, so anyone can read what it signs. It logs to Rekor v2 and makes no release. It commits to the `statements/images` branch instead, with one directory per statement:
-
-| Directory | What it holds |
-|---|---|
-| `dev/`, `prod/` | A `morse-enclave-pins-v1` statement per environment, listing that environment's images of `enclave_pins.json` |
-| `vendor/` | A `morse-vendor-pins-v1` statement hashing the vendor pins files, as `vendor.statement.json` does |
-| `vendor-v5/` | A `morse-vendor-pins-v5` statement hashing the same vendor pins files as `vendor/`, except that it hashes `v5/phala_pins.json` in place of `phala_pins.json`, keyed by that path |
-
-Each directory holds `<sequence>-<time>.statement.json`, its `<sequence>-<time>.sigstore.json` bundle, and `index.json`, which lists the statements newest first. Here `pins_commit` and `sequence` refer to this repository's `main`, not the private one. Morse's enclave trusts only this second signer: it hands its task keys only to an image that such a statement lists, and takes newer vendor pins only from such a statement. Morse's apps instead take newer vendor pins from a release's vendor statement, signed by the release identity above.
+In a release's statements, `pins_commit` and `sequence` refer to the private pins repository's `main`, not this one.
 
 ## Check Morse's enclave
 
@@ -87,7 +94,7 @@ Some `prod` entries have no source in morse-enclave, so nobody can rebuild them.
 
 ### Images before v2026.11.13
 
-Morse revoked every `prod` image older than `v2026.11.13`, 53 images from `v2026.10.1` to `v2026.11.12-pins-1646b29`, so each has `revoked: true`. Their source stays published, so they can still be rebuilt. The images up to `v2026.11.3-pins-4da2431` check no signed pins, and the later ones trust the release identity above rather than the second signer. Revoked after a check found no live enclave runs them. Both live enclaves ran `v2026.11.14-pins-a6556e9`.
+Morse revoked every `prod` image older than `v2026.11.13`, 53 images from `v2026.10.1` to `v2026.11.12-pins-1646b29`, so each has `revoked: true`. Their source stays published, so they can still be rebuilt. The images up to `v2026.11.3-pins-4da2431` check no signed pins, and the later ones trust the identity that signs [releases](#signed-releases) rather than this repository's signer. Revoked after a check found no live enclave runs them. Both live enclaves ran `v2026.11.14-pins-a6556e9`.
 
 Two of them first named tags that morse-enclave never had. Their `tag` now names the tag morse-enclave published the same image under, with the same PCR0, PCR1, and PCR2: `v2026.11.5-pins-63885db` is now `v2026.11.5-pins-bc1949f`, and `v2026.11.6-pins-37e46d6` is now `v2026.11.6-pins-927960a`.
 
