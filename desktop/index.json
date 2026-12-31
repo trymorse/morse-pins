@@ -1,9 +1,9 @@
 [
   {
     "sequence": 1764,
-    "time": "2026-12-31T15:30:16Z",
-    "statement": "desktop/1764-20261231T153016Z.statement.json",
-    "bundle": "desktop/1764-20261231T153016Z.sigstore.json"
+    "time": "2026-12-31T16:40:20Z",
+    "statement": "desktop/1764-20261231T164020Z.statement.json",
+    "bundle": "desktop/1764-20261231T164020Z.sigstore.json"
   },
   {
     "sequence": 1763,
