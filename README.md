@@ -35,6 +35,11 @@ A signer runs in this repository, with the identity `https://github.com/trymorse
 | `dev/`, `prod/` | A `morse-enclave-pins-v1` statement per environment, listing that environment's images of `enclave_pins.json` |
 | `vendor/` | A `morse-vendor-pins-v1` statement: the sha256 of the RFC 8785 (JCS) bytes of `phala_pins.json`, `near_pins.json`, `tinfoil_pins.json` and `phala_model_pins.json`, under `files`, keyed by `v4/<file>` |
 | `vendor-v5/` | A `morse-vendor-pins-v5` statement hashing the same vendor pins files as `vendor/`, except that it hashes `v5/phala_pins.json` in place of `phala_pins.json`, keyed by that path |
+| `vendor-v6/` | A `morse-vendor-pins-v6` statement hashing the files of `vendor-v5/` and `v6/phala_server_images.json` |
+| `vendor-v7/` | A `morse-vendor-pins-v7` statement hashing the files of `vendor-v5/` and `v7/phala_server_images.json` |
+| `morse-hosts/` | A `morse-hosts-pins-v1` statement: the sha256 of the RFC 8785 (JCS) bytes of `morse_hosts_pins.json` |
+| `desktop/` | A `morse-desktop-releases-v1` statement listing the newest 64 versions of `desktop-releases.json`, revoked ones included. `latest.json` here holds the newest statement with its bundle |
+| `pods-dev/`, `pods-prod/` | A `morse-pods-v1` statement per environment: the sha256 of the RFC 8785 (JCS) bytes of `pods/<environment>/pods.json`. Present only for an environment that has a pod list |
 
 Each directory holds `<sequence>-<time>.statement.json`, its `<sequence>-<time>.sigstore.json` bundle, and `index.json`, which lists the statements newest first. Every statement names three values. `pins_commit` is the commit of this repository's `main` that was signed. `sequence` is the number of commits on `main` up to that commit, so it only grows. `time` is when the statement was written.
 
