@@ -1,5 +1,11 @@
 [
   {
+    "sequence": 1795,
+    "time": "2027-01-01T07:43:48Z",
+    "statement": "morse-hosts/1795-20270101T074348Z.statement.json",
+    "bundle": "morse-hosts/1795-20270101T074348Z.sigstore.json"
+  },
+  {
     "sequence": 1755,
     "time": "2026-12-31T07:37:36Z",
     "statement": "morse-hosts/1755-20261231T073736Z.statement.json",
