@@ -2203,5 +2203,14 @@
     "pcr2": "81e4e339154d7f076287ae1913376df72a74b7dc908c0621a7902326388c840fa7fefff556cb8e2f0d9c8da59e910db6",
     "built_at": "2027-01-01T20:06:57Z",
     "revoked": false
+  },
+  {
+    "tag": "v2027.1.5",
+    "environment": "prod",
+    "pcr0": "439361e05dfd18476bde8da9abeb58c3d63f80b6816035c2b662690d4e16dfb9db7937aca30554f03b051dea875b8a7a",
+    "pcr1": "3b4a7e1b5f13c5a1000b3ed32ef8995ee13e9876329f9bc72650b918329ef9cf4e2e4d1e1e37375dab0ba56ba0974d03",
+    "pcr2": "af504f30d116b5aeac55accb89a6359a4cc10da4e45cf17260021f0076ab3ab2bee0625108551b7c647fd4e37729e153",
+    "built_at": "2027-01-01T20:14:22Z",
+    "revoked": false
   }
 ]
