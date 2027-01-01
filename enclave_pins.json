@@ -2194,5 +2194,14 @@
     "pcr2": "7efcce488cbdc3fffada98b7c0355279e43c382226b252f02823e3f9118ed35eeb4907c4dcc00b15e553b184b12fca79",
     "built_at": "2027-01-01T18:07:04Z",
     "revoked": false
+  },
+  {
+    "tag": "v2027.1.4-routes-e4a8dbcd9735",
+    "environment": "prod",
+    "pcr0": "8c52963e6f986c7042f00162a079924a77b14bada73f0b7e389bbba3d341f913e4f43dd55ca3bfb6fcb6961c52e55cb9",
+    "pcr1": "3b4a7e1b5f13c5a1000b3ed32ef8995ee13e9876329f9bc72650b918329ef9cf4e2e4d1e1e37375dab0ba56ba0974d03",
+    "pcr2": "e03949f8adfae2eb8a9d2fcc55185a958a6269e28df1f9a1463383ac6e17b077c0b8ac2eae3bc38497a609e011238377",
+    "built_at": "2027-01-01T18:31:58Z",
+    "revoked": false
   }
 ]
